@@ -6,6 +6,7 @@ import secrets
 from datetime import timedelta
 
 from dotenv import load_dotenv
+from werkzeug.middleware.proxy_fix import ProxyFix
 from flask import Flask, abort, g, jsonify, render_template, request, session
 
 from app.auth import auth_bp, ensure_csrf_token
@@ -39,6 +40,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     )
     if test_config:
         app.config.update(test_config)
+
+    # Trust exactly one reverse proxy hop (Caddy) for client IP / scheme / host
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     init_pool(app.config["DATABASE_URL"])
     app.teardown_appcontext(close_conn)

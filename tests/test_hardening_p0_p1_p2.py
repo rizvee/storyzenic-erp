@@ -64,3 +64,56 @@ def test_non_owner_cannot_mint_mcp_token_or_bind_telegram_for_others(app, client
         assert r2.get_json()["link"]["user_id"] == pm["id"]
 
 
+
+
+def test_login_open_redirect_blocked_and_uniform_errors(app, client):
+    from tests.conftest import get_csrf_from_html
+
+    def attempt(email, pw, nxt):
+        page = client.get("/login")
+        csrf = get_csrf_from_html(page.get_data(as_text=True))
+        return client.post(f"/login?next={nxt}", data={"email": email, "password": pw, "csrf_token": csrf})
+
+    client.get("/logout")
+    r = attempt("owner@storyzenic.com", "StoryZenic!2026", "//evil.example")
+    assert r.status_code == 302 and r.headers["Location"] == "/"
+    client.get("/logout")
+    r = attempt("owner@storyzenic.com", "StoryZenic!2026", "/bi")
+    assert r.headers["Location"] == "/bi"
+    client.get("/logout")
+    unknown = attempt("nobody@example.com", "x", "/")
+    wrong = attempt("owner@storyzenic.com", "wrong", "/")
+    assert unknown.status_code == wrong.status_code == 401
+    assert b"Invalid email or password." in unknown.data and b"Invalid email or password." in wrong.data
+
+
+def test_login_rate_limit_is_postgres_backed_and_uniform(app, client):
+    from app.db import db_cursor
+    from tests.conftest import get_csrf_from_html
+
+    app.config["DISABLE_IP_RATE_LIMIT"] = False
+    ctx = app.app_context()
+    ctx.push()
+    try:
+        with db_cursor(commit=True) as cur:
+            cur.execute("DELETE FROM login_attempts")
+        client.get("/logout")
+        statuses = set()
+        for _ in range(17):
+            csrf = get_csrf_from_html(client.get("/login").get_data(as_text=True))
+            r = client.post("/login", data={"email": "nobody@example.com", "password": "x", "csrf_token": csrf})
+            statuses.add(r.status_code)
+        assert statuses == {401}  # throttled responses are indistinguishable from bad-credential ones
+        assert query_one("SELECT COUNT(*) AS c FROM login_attempts")["c"] >= 15
+    finally:
+        app.config["DISABLE_IP_RATE_LIMIT"] = True
+        with db_cursor(commit=True) as cur:
+            cur.execute("DELETE FROM login_attempts")
+        ctx.pop()
+
+
+def test_proxyfix_wraps_wsgi_app(app):
+    from werkzeug.middleware.proxy_fix import ProxyFix
+
+    assert isinstance(app.wsgi_app, ProxyFix)
+    assert app.wsgi_app.x_for == 1 and app.wsgi_app.x_proto == 1 and app.wsgi_app.x_host == 1
