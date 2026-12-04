@@ -81,7 +81,19 @@ def compute_bi_analytics(date_range: str = "90d", currency: str = "BDT") -> dict
     )
     booked_bdt = float(bookings_row["booked_bdt"] or 0) if bookings_row else 0.0
 
-    ar_row = query_one("SELECT COALESCE(SUM(total_bdt_invoice_date), 0) AS open_ar_bdt FROM invoices WHERE status IN ('sent', 'partial')")
+    ar_row = query_one(
+        """
+        SELECT COALESCE(SUM(GREATEST(
+            i.total_bdt_invoice_date - COALESCE((
+                SELECT SUM(p.amount_received_fx * i.fx_rate_to_bdt)
+                FROM payments p WHERE p.invoice_id = i.id AND p.status = 'posted'
+            ), 0),
+            0
+        )), 0) AS open_ar_bdt
+        FROM invoices i
+        WHERE i.status IN ('sent', 'partial')
+        """
+    )
     open_ar_bdt = float(ar_row["open_ar_bdt"] or 0) if ar_row else 0.0
 
     pay_row = query_one(
@@ -245,7 +257,13 @@ def compute_bi_analytics(date_range: str = "90d", currency: str = "BDT") -> dict
                 WHEN CURRENT_DATE - due_date <= 60 THEN '31-60 Days'
                 ELSE '60+ Days'
             END AS bucket,
-            COALESCE(SUM(total_bdt_invoice_date), 0) AS amount_bdt
+            COALESCE(SUM(GREATEST(
+                total_bdt_invoice_date - COALESCE((
+                    SELECT SUM(p.amount_received_fx * invoices.fx_rate_to_bdt)
+                    FROM payments p WHERE p.invoice_id = invoices.id AND p.status = 'posted'
+                ), 0),
+                0
+            )), 0) AS amount_bdt
         FROM invoices
         WHERE status IN ('sent', 'partial')
         GROUP BY bucket

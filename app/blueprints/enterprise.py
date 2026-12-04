@@ -34,6 +34,31 @@ ACTIVITY_TYPES = ("call", "email", "meeting", "follow_up", "qc_review")
 # ---------------------------------------------------------------------------
 # 1. Universal Chatter & Scheduled Activities (Odoo Pattern)
 # ---------------------------------------------------------------------------
+_CHATTER_ENTITY_MODULE = {
+    "lead": "crm",
+    "proposal": "crm",
+    "client": "clients",
+    "contract": "clients",
+    "project": "production",
+    "deliverable": "production",
+    "invoice": "accounting",
+    "support_ticket": "helpdesk",
+    "ticket": "helpdesk",
+    "asset": "assets",
+}
+
+
+def _check_chatter_access(entity_type: str, action: str = "view") -> bool:
+    from app.rbac import ROLE_OWNER, has_permission
+    user = g.current_user
+    if not user or user["designation_code"] == "client":
+        return False
+    if user["designation_code"] == ROLE_OWNER:
+        return True
+    mod = _CHATTER_ENTITY_MODULE.get(entity_type, "admin")
+    return has_permission(user, mod, action)
+
+
 @enterprise_bp.route("/api/chatter/<entity_type>/<int:entity_id>", methods=["GET"])
 @require_login
 def api_get_chatter(entity_type: str, entity_id: int):
@@ -41,6 +66,8 @@ def api_get_chatter(entity_type: str, entity_id: int):
         return jsonify({"error": "Forbidden"}), 403
     if entity_type not in CHATTER_ENTITIES:
         return jsonify({"error": "Invalid entity_type"}), 400
+    if not _check_chatter_access(entity_type, "view"):
+        return jsonify({"error": "Forbidden: missing module access for chatter"}), 403
     messages = query_all(
         """
         SELECT cm.*, u.full_name AS author_name, d.name AS author_role
@@ -74,6 +101,8 @@ def api_post_chatter_message(entity_type: str, entity_id: int):
         return jsonify({"error": "Clients cannot post internal chatter"}), 403
     if entity_type not in CHATTER_ENTITIES:
         return jsonify({"error": "Invalid entity_type"}), 400
+    if not _check_chatter_access(entity_type, "view"):
+        return jsonify({"error": "Forbidden: missing module access for chatter"}), 403
 
     data = request.get_json(silent=True) or {}
     body = (data.get("body") or "").strip()
@@ -657,10 +686,16 @@ def sync_sops_to_wiki() -> int:
     return inserted
 
 
+_WIKI_BOOT_SYNCED = False
+
+
 @enterprise_bp.route("/wiki")
 @require_module("wiki", "view")
 def wiki_home():
-    sync_sops_to_wiki()
+    global _WIKI_BOOT_SYNCED
+    if not _WIKI_BOOT_SYNCED:
+        sync_sops_to_wiki()
+        _WIKI_BOOT_SYNCED = True
     q = (request.args.get("q") or "").strip().lower()
     lang = (request.args.get("lang") or "all").strip().lower()
     compare = request.args.get("compare") == "1"
@@ -865,12 +900,25 @@ def api_decide_shift_swap(swap_id: int):
             """
             UPDATE shift_swap_requests
             SET status = %s, approver_user_id = %s, decided_at = %s
-            WHERE id = %s AND creator_user_id <> %s
+            WHERE id = %s AND status = 'pending' AND creator_user_id <> %s
             RETURNING *
             """,
             (decision, g.current_user["id"], utc_now(), swap_id, g.current_user["id"]),
         )
         updated = cur.fetchone()
+        if not updated:
+            return jsonify({"error": "Shift swap already decided or dual-control conflict"}), 409
+        if decision == "approved" and updated.get("target_employee_id"):
+            cur.execute(
+                "SELECT shift_id FROM shift_assignments WHERE employee_id = %s ORDER BY effective_from DESC LIMIT 1",
+                (updated["target_employee_id"],),
+            )
+            tgt_sh = cur.fetchone()
+            if tgt_sh:
+                cur.execute(
+                    "INSERT INTO shift_assignments (employee_id, shift_id, effective_from) VALUES (%s, %s, %s)",
+                    (updated["requester_employee_id"], tgt_sh["shift_id"], updated["swap_date"]),
+                )
     log_audit(f"shift_swap_{decision}", "shift_swap", swap_id)
     return jsonify({"ok": True, "shift_swap": updated})
 
@@ -975,6 +1023,10 @@ def api_post_po_bill(po_id: int):
     amt_bdt = d2(po["amount_bdt"])
 
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT status FROM purchase_orders WHERE id = %s FOR UPDATE", (po_id,))
+        po_lk = cur.fetchone()
+        if not po_lk or po_lk["status"] in ("billed", "paid", "voided"):
+            return jsonify({"error": "Purchase order already processed"}), 409
         je_id = post_balanced_journal(
             cur,
             date.today(),
@@ -1015,6 +1067,10 @@ def api_void_po(po_id: int):
         return jsonify({"ok": True, "status": "voided"})
 
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT status FROM purchase_orders WHERE id = %s FOR UPDATE", (po_id,))
+        po_lk = cur.fetchone()
+        if not po_lk or po_lk["status"] == "voided":
+            return jsonify({"ok": True, "status": "voided"})
         if po["journal_entry_id"]:
             cur.execute("SELECT * FROM journal_lines WHERE journal_entry_id = %s", (po["journal_entry_id"],))
             orig = cur.fetchall()
@@ -1038,3 +1094,86 @@ def api_void_po(po_id: int):
         updated = cur.fetchone()
     log_audit("po_voided", "purchase_order", po_id)
     return jsonify({"ok": True, "purchase_order": updated})
+
+
+@enterprise_bp.route("/leave-calendar/api/leaves", methods=["POST"])
+@require_login
+def api_create_leave_request():
+    data = request.get_json(silent=True) or {}
+    role = g.current_user.get("designation_code")
+    own_emp = query_one("SELECT id FROM employees WHERE user_id = %s", (g.current_user["id"],))
+    emp_id = data.get("employee_id") if role in ("owner", "pm", "accounts") and data.get("employee_id") else (own_emp["id"] if own_emp else None)
+    leave_date = (data.get("leave_date") or "").strip()
+    leave_type = (data.get("leave_type") or "casual").strip().lower()
+    if leave_type not in ("casual", "sick", "annual", "unpaid"):
+        leave_type = "casual"
+    if not emp_id or not leave_date:
+        return jsonify({"error": "employee_id and leave_date are required"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO leave_requests (employee_id, leave_date, leave_type, reason, status)
+            VALUES (%s, %s, %s, %s, 'pending')
+            RETURNING *
+            """,
+            (emp_id, leave_date, leave_type, (data.get("reason") or "").strip()),
+        )
+        row = cur.fetchone()
+    log_audit("leave_requested", "leave_request", row["id"], new_data={"employee_id": emp_id, "leave_date": leave_date})
+    return jsonify({"ok": True, "leave_request": row}), 201
+
+
+@enterprise_bp.route("/leave-calendar/api/leaves/<int:leave_id>/decide", methods=["POST"])
+@require_module("attendance", "approve")
+def api_decide_leave_request(leave_id: int):
+    data = request.get_json(silent=True) or {}
+    decision = (data.get("decision") or "approved").strip()
+    if decision not in ("approved", "rejected"):
+        return jsonify({"error": "decision must be approved or rejected"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute("SELECT * FROM leave_requests WHERE id = %s FOR UPDATE", (leave_id,))
+        lr = cur.fetchone()
+        if not lr:
+            return jsonify({"error": "Leave request not found"}), 404
+        if lr["status"] != "pending":
+            return jsonify({"error": f"Leave request already {lr['status']}"}), 409
+        cur.execute(
+            "UPDATE leave_requests SET status = %s, approver_id = %s WHERE id = %s RETURNING *",
+            (decision, g.current_user["id"], leave_id),
+        )
+        updated = cur.fetchone()
+        if decision == "approved":
+            cur.execute(
+                """
+                INSERT INTO attendance_days (employee_id, work_date, status, source)
+                VALUES (%s, %s, 'on_leave', 'manual')
+                ON CONFLICT (employee_id, work_date) DO UPDATE SET status = 'on_leave', source = 'manual'
+                WHERE attendance_days.locked_by_payroll = FALSE
+                """,
+                (lr["employee_id"], lr["leave_date"]),
+            )
+    log_audit(f"leave_{decision}", "leave_request", leave_id)
+    return jsonify({"ok": True, "leave_request": updated})
+
+
+@enterprise_bp.route("/leave-calendar/api/holidays", methods=["POST"])
+@require_module("attendance", "approve")
+def api_create_holiday():
+    data = request.get_json(silent=True) or {}
+    hdate = (data.get("holiday_date") or "").strip()
+    name = (data.get("name") or "").strip()
+    if not hdate or not name:
+        return jsonify({"error": "holiday_date and name are required"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO holidays (holiday_date, name)
+            VALUES (%s, %s)
+            ON CONFLICT (holiday_date) DO UPDATE SET name = EXCLUDED.name
+            RETURNING *
+            """,
+            (hdate, name),
+        )
+        row = cur.fetchone()
+    log_audit("holiday_created", "holiday", row["id"], new_data={"holiday_date": hdate, "name": name})
+    return jsonify({"ok": True, "holiday": row}), 201

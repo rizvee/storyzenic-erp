@@ -80,17 +80,17 @@
           {% if sk != d.stage %}
             {% set is_next = (stages.index((d.stage, stage_label)) + 1 == loop.index0) %}
             {% if is_next or (d.stage == 'client_review' and sk == 'revisions') or (d.stage == 'revisions' and sk == 'final_delivery') %}
-            <button class="br-btn {% if is_next %}br-btn-primary{% endif %}" style="height:28px;font-size:11.5px;" onclick="moveStage({{ d.id }}, '{{ sk }}')">
+            <button class="br-btn {% if is_next %}br-btn-primary{% endif %}" style="height:28px;font-size:11.5px;" data-action="move-stage" data-id="{{ d.id }}" data-stage="{{ sk }}">
               → {{ sl }}
             </button>
             {% endif %}
           {% endif %}
         {% endfor %}
-        <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="openLinkDrawer({{ d.id }}, '{{ d.title | e }}')">+ Links</button>
+        <button class="br-btn" style="height:28px;font-size:11.5px;" data-action="open-link-drawer" data-id="{{ d.id }}" data-title="{{ d.title }}">+ Links</button>
         {% set rc = review_counts.get(d.id) %}
-        <button class="br-btn {% if rc and rc.unresolved_comments > 0 %}br-btn-warn{% endif %}" style="height:28px;font-size:11.5px;" onclick="openReviewModal({{ d.id }}, '{{ d.title | e }}')">Review ({{ rc.unresolved_comments if rc else 0 }})</button>
+        <button class="br-btn {% if rc and rc.unresolved_comments > 0 %}br-btn-warn{% endif %}" style="height:28px;font-size:11.5px;" data-action="open-review-modal" data-id="{{ d.id }}" data-title="{{ d.title }}">Review ({{ rc.unresolved_comments if rc else 0 }})</button>
         <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="logHours({{ d.id }})">+ Hrs</button>
-        <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="window.szOpenChatter('deliverable', {{ d.id }}, '{{ d.title | e }}')">Chatter</button>
+        <button class="br-btn" style="height:28px;font-size:11.5px;" data-sz-chatter="1" data-entity="deliverable" data-id="{{ d.id }}" data-label="{{ d.title }}">Chatter</button>
       </div>
     </div>
     {% else %}
@@ -129,7 +129,7 @@
           <td><span class="br-badge {% if d.sla_status == 'overdue' %}bad{% elif d.sla_status == 'at_risk' %}warn{% elif d.sla_status == 'delivered' %}ok{% else %}accent{% endif %}">{{ d.sla_status.upper() }}</span></td>
           <td>{{ d.revision_count }}/{{ d.included_revisions_snapshot }}</td>
           <td>{{ d.logged_hours or 0 }}h</td>
-          <td><button class="br-btn" type="button" onclick="openReviewModal({{ d.id }}, '{{ d.title | e }}')">Review</button></td>
+          <td><button class="br-btn" type="button" data-action="open-review-modal" data-id="{{ d.id }}" data-title="{{ d.title }}">Review</button></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -151,7 +151,7 @@
           <td>
             <div style="display:flex;gap:6px;">
               <button class="br-btn br-btn-primary" type="button" onclick="window.szFetch('/production/api/review-comments/{{ rq.id }}/resolve',{method:'POST',body:'{}'}).then(function(){location.reload();})">Resolve</button>
-              <button class="br-btn" type="button" onclick="openReviewModal({{ rq.deliverable_id }}, '{{ rq.deliverable_title | e }}')">Open Cut</button>
+              <button class="br-btn" type="button" data-action="open-review-modal" data-id="{{ rq.deliverable_id }}" data-title="{{ rq.deliverable_title }}">Open Cut</button>
             </div>
           </td>
         </tr>
@@ -207,7 +207,7 @@
           {% for p in projects %}<option value="{{ p.id }}">{{ p.company_name }} — {{ p.title }}</option>{% endfor %}
         </select>
       </div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Title *</label><input class="br-input" name="title" required placeholder="EP16: Macro Liquidity Deep Dive"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Title *</label><input class="br-input" name="title" required placeholder="EP16: Macro Liquidity Deep Dive" aria-label="EP16: Macro Liquidity Deep Dive"></div>
       <div class="sz-field"><label>Editor</label>
         <select class="br-select" name="assigned_editor_id">
           <option value="">Unassigned</option>
@@ -217,7 +217,7 @@
       <div class="sz-field"><label>SLA Turnaround (hours)</label><input class="br-input" name="sla_hours" type="number" value="48"></div>
       <div class="sz-field"><label>Est. Hours</label><input class="br-input" name="estimated_hours" type="number" step="0.5" value="12"></div>
       <div class="sz-field"><label>Finished Minutes</label><input class="br-input" name="finished_minutes" type="number" step="0.5" value="15"></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Raw Footage Link (Drive/Dropbox)</label><input class="br-input" name="raw_footage_url" type="url" placeholder="https://drive.google.com/..."></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Raw Footage Link (Drive/Dropbox)</label><input class="br-input" name="raw_footage_url" type="url" placeholder="https://drive.google.com/..." aria-label="https://drive.google.com/..."></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
         <button type="button" class="br-btn" onclick="document.getElementById('deliv-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Create Deliverable</button>
@@ -242,8 +242,8 @@
         </select>
       </div>
       <div class="sz-field"><label>Version Label</label><input class="br-input" name="version_label" value="v2" required></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>External URL (http/https only) *</label><input class="br-input" name="url" type="url" required placeholder="https://frame.io/presentations/..."></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Access Note</label><input class="br-input" name="access_note" placeholder="Password / cut timestamp notes"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>External URL (http/https only) *</label><input class="br-input" name="url" type="url" required placeholder="https://frame.io/presentations/..." aria-label="https://frame.io/presentations/..."></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Access Note</label><input class="br-input" name="access_note" placeholder="Password / cut timestamp notes" aria-label="Password / cut timestamp notes"></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
         <button type="button" class="br-btn" onclick="document.getElementById('link-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Save Link</button>
@@ -378,7 +378,7 @@ function loadReviewComments(id) {
         '<div><span class="sz-tc-pill">' + window.szEsc(c.timecode_label) + '</span> ' +
         '<span class="br-badge">' + window.szEsc(c.category) + '</span> ' +
         '<strong>' + window.szEsc(c.author_name) + '</strong>: <span>' + window.szEsc(c.body) + '</span></div>' +
-        '<button type="button" class="br-btn ' + (c.resolved ? '' : 'br-btn-primary') + '" onclick="toggleResolveComment(' + c.id + ', ' + (!c.resolved) + ')">' + (c.resolved ? 'Resolved' : 'Resolve') + '</button>' +
+        '<button type="button" class="br-btn ' + (c.resolved ? '' : 'br-btn-primary') + '" data-action="toggle-resolve-comment" data-id="' + Number(c.id) + '" data-resolved="' + (c.resolved ? '0' : '1') + '">' + (c.resolved ? 'Resolved' : 'Resolve') + '</button>' +
       '</div>';
     }).join('') || '<div class="sz-empty">No timecoded notes pinned yet.</div>';
   });
@@ -439,5 +439,16 @@ function filterProdList() {
     tr.style.display = ok ? '' : 'none';
   });
 }
+
+document.addEventListener('click', function (ev) {
+  var m = ev.target.closest('[data-action="move-stage"]');
+  if (m) { moveStage(Number(m.dataset.id), m.dataset.stage); return; }
+  var l = ev.target.closest('[data-action="open-link-drawer"]');
+  if (l) { openLinkDrawer(Number(l.dataset.id), l.dataset.title); return; }
+  var r = ev.target.closest('[data-action="open-review-modal"]');
+  if (r) { openReviewModal(Number(r.dataset.id), r.dataset.title); return; }
+  var t = ev.target.closest('[data-action="toggle-resolve-comment"]');
+  if (t) { toggleResolveComment(Number(t.dataset.id), t.dataset.resolved === '1'); }
+});
 </script>
 {% endblock %}

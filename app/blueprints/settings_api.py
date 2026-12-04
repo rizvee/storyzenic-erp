@@ -28,8 +28,9 @@ def api_module_settings(module_key: str):
     if request.method == "GET":
         if user["designation_code"] != ROLE_OWNER and not has_permission(user, module_key, "view") and not has_permission(user, "admin", "view"):
             return jsonify({"error": "Forbidden"}), 403
-        entity_map = {"crm": "lead", "clients": "client", "production": "deliverable", "assets": "asset", "helpdesk": "ticket"}
-        etype = entity_map.get(module_key)
+        entity_map = {"crm": "lead", "clients": "client", "contracts": "contract", "projects": "project", "production": "deliverable", "assets": "asset", "helpdesk": "ticket"}
+        req_etype = (request.args.get("entity_type") or "").strip()
+        etype = req_etype if req_etype in ("lead", "client", "contract", "project", "deliverable", "asset", "ticket") else entity_map.get(module_key)
         return jsonify({
             "ok": True,
             "module_key": module_key,
@@ -88,13 +89,34 @@ def api_toggle_custom_field(field_id: int):
     return jsonify({"ok": True, "field": updated})
 
 
+_ENTITY_MODULE_MAP = {
+    "lead": "crm",
+    "client": "clients",
+    "contract": "clients",
+    "project": "production",
+    "deliverable": "production",
+    "asset": "assets",
+    "ticket": "helpdesk",
+}
+
+
 @settings_bp.route("/settings/api/custom-fields/<entity_type>/<int:entity_id>", methods=["GET", "POST"])
 @require_login
 def api_entity_custom_values(entity_type: str, entity_id: int):
-    if g.current_user["designation_code"] == "client":
+    mod = _ENTITY_MODULE_MAP.get(entity_type)
+    if not mod:
+        return jsonify({"error": f"Unsupported entity_type: {entity_type}"}), 400
+    user = g.current_user
+    if user["designation_code"] == "client":
         return jsonify({"error": "Forbidden"}), 403
+    action = "view" if request.method == "GET" else "edit"
+    if user["designation_code"] != ROLE_OWNER and not has_permission(user, mod, action):
+        return jsonify({"error": f"Forbidden: {mod}.{action} permission required"}), 403
     if request.method == "GET":
-        return jsonify({"ok": True, "values": get_custom_values(entity_type, entity_id)})
+        return jsonify({"ok": True, "fields": get_custom_fields(entity_type), "values": get_custom_values(entity_type, entity_id)})
     data = request.get_json(silent=True) or {}
-    vals = save_custom_values(entity_type, entity_id, data.get("values") or data)
+    try:
+        vals = save_custom_values(entity_type, entity_id, data.get("values") or data)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     return jsonify({"ok": True, "values": vals})

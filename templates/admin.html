@@ -56,10 +56,10 @@
       <form id="bank-change-form" class="sz-form-grid">
         <div class="sz-field"><label>Bank Name</label><input class="br-input" name="bank_name" value="{{ my_emp.bank_name if my_emp else '' }}"></div>
         <div class="sz-field"><label>Account Name</label><input class="br-input" name="bank_account_name" value="{{ my_emp.bank_account_name if my_emp else '' }}"></div>
-        <div class="sz-field"><label>Account Number</label><input class="br-input" name="bank_account_number" placeholder="••••{{ my_emp.bank_account_number[-4:] if my_emp and my_emp.bank_account_number else '' }}"></div>
+        <div class="sz-field"><label>Account Number</label><input class="br-input" name="bank_account_number" placeholder="••••{{ my_emp.bank_account_number[-4:] if my_emp and my_emp.bank_account_number else '' }}" aria-label="••••{{ my_emp.bank_account_number[-4:] if my_emp and my_emp.bank_account_number else '' }}"></div>
         <div class="sz-field"><label>Wallet Provider (bKash/Wise/Payoneer)</label><input class="br-input" name="wallet_provider" value="{{ my_emp.wallet_provider if my_emp else '' }}"></div>
         <div class="sz-field"><label>Wallet Number / Email</label><input class="br-input" name="wallet_number" value="{{ my_emp.wallet_number if my_emp else '' }}"></div>
-        <div class="sz-field"><label>Reason</label><input class="br-input" name="reason" required placeholder="Updated payout account"></div>
+        <div class="sz-field"><label>Reason</label><input class="br-input" name="reason" required placeholder="Updated payout account" aria-label="Updated payout account"></div>
         <div style="grid-column:1/-1;margin-top:6px;">
           <button class="br-btn br-btn-primary" type="submit">Submit for Approval</button>
         </div>
@@ -135,7 +135,7 @@
           <td><code>{{ s.key }}</code></td>
           <td>{{ s.description }}</td>
           <td><input class="br-input" id="set-{{ s.key }}" value='{{ s.value_json | tojson }}'></td>
-          <td><button class="br-btn br-btn-primary" onclick="saveSetting('{{ s.key }}')">Save</button></td>
+          <td><button class="br-btn br-btn-primary" data-action="save-setting" data-key="{{ s.key }}">Save</button></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -201,5 +201,10 @@ function saveSetting(key) {
       window.szToast('Saved setting: ' + key);
     });
 }
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="save-setting"]');
+  if (b) saveSetting(b.dataset.key);
+});
 </script>
 {% endblock %}

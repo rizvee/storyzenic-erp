@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import copy
+import os
+import re
+import time
 import re
 
 from flask import Blueprint, abort, g, jsonify, make_response, render_template, request
@@ -75,13 +78,98 @@ def _hydrated_settings(row: dict | None, use_draft: bool = False) -> dict:
     anim = copy.deepcopy(DEFAULT_ANIMATION)
     if isinstance(base.get("animation_json"), dict):
         anim.update(base["animation_json"])
-    base["animation_json"] = anim
+    base["style_json"] = _sanitize_style(base.get("style_json") or {})
+    base["animation_json"] = _sanitize_animation(anim)
+    base["primary_cta_url"] = _safe_site_url(base.get("primary_cta_url") or "/contact")
     return base
 
 
+_SITE_CACHE: dict[str, tuple[float, str]] = {}
+_SITE_CACHE_TTL_SEC = 60.0
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_SAFE_EASINGS = {"ease", "ease-in", "ease-out", "ease-in-out", "linear", "cubic-bezier(0.22, 1, 0.36, 1)", "cubic-bezier(0.16, 1, 0.3, 1)"}
+
+
+def _invalidate_site_cache() -> None:
+    _SITE_CACHE.clear()
+
+
+def _sanitize_style(style: dict) -> dict:
+    out = copy.deepcopy(DEFAULT_STYLE)
+    if not isinstance(style, dict):
+        return out
+    for ck in ("bg_canvas", "bg_surface", "accent_yellow", "accent_light"):
+        v = str(style.get(ck) or "").strip()
+        if _HEX_RE.match(v):
+            out[ck] = v
+    try:
+        out["radius_px"] = max(0, min(40, int(style.get("radius_px", out["radius_px"]))))
+    except (TypeError, ValueError):
+        pass
+    try:
+        out["type_scale"] = max(0.8, min(1.4, round(float(style.get("type_scale", out["type_scale"])), 2)))
+    except (TypeError, ValueError):
+        pass
+    try:
+        out["glass_blur_px"] = max(0, min(40, int(style.get("glass_blur_px", out["glass_blur_px"]))))
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def _sanitize_animation(anim: dict) -> dict:
+    out = copy.deepcopy(DEFAULT_ANIMATION)
+    if not isinstance(anim, dict):
+        return out
+    try:
+        out["duration_ms"] = max(0, min(3000, int(anim.get("duration_ms", out["duration_ms"]))))
+    except (TypeError, ValueError):
+        pass
+    try:
+        out["delay_ms"] = max(0, min(1000, int(anim.get("delay_ms", out["delay_ms"]))))
+    except (TypeError, ValueError):
+        pass
+    try:
+        out["glow_intensity"] = max(0.0, min(1.0, round(float(anim.get("glow_intensity", out["glow_intensity"])), 2)))
+    except (TypeError, ValueError):
+        pass
+    try:
+        out["gradient_angle"] = max(0, min(360, int(anim.get("gradient_angle", out["gradient_angle"]))))
+    except (TypeError, ValueError):
+        pass
+    easing = str(anim.get("easing") or "").strip()
+    if easing in _SAFE_EASINGS:
+        out["easing"] = easing
+    preset = str(anim.get("reveal_preset") or "").strip()
+    if preset in ("fade-up", "fade", "slide-left", "scale", "none"):
+        out["reveal_preset"] = preset
+    return out
+
+
+def _safe_site_url(url: str, fallback: str = "/contact") -> str:
+    from app.utils import is_valid_external_link
+    u = (url or "").strip()
+    if not u:
+        return fallback
+    if u.startswith("/") and not u.startswith("//") and "\\" not in u:
+        return u[:300]
+    if is_valid_external_link(u):
+        return u[:500]
+    return fallback
+
+
+def _allowed_origins() -> set[str]:
+    raw = os.environ.get("ALLOWED_ORIGINS") or "http://localhost:5050,http://127.0.0.1:5050,https://app.storyzenic.com,https://storyzenic.com,https://www.storyzenic.com"
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+
+
 def _with_cors(resp):
-    origin = request.headers.get("Origin", "*")
-    resp.headers["Access-Control-Allow-Origin"] = origin or "*"
+    origin = (request.headers.get("Origin") or "").strip().rstrip("/")
+    if not origin:
+        resp.headers["Access-Control-Allow-Origin"] = (os.environ.get("PUBLIC_SITE_URL") or "https://storyzenic.com").rstrip("/")
+    elif origin in _allowed_origins():
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Vary"] = "Origin"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
     return resp
@@ -98,13 +186,20 @@ def public_site():
             use_draft = True
         else:
             abort(403)
+    if not use_draft:
+        cached = _SITE_CACHE.get("html")
+        if cached and (time.monotonic() - cached[0]) < _SITE_CACHE_TTL_SEC:
+            resp = make_response(cached[1])
+            resp.headers["Cache-Control"] = "public, max-age=60"
+            return resp
+
     raw_settings = query_one("SELECT * FROM website_settings WHERE id = 1") or {}
     settings = _hydrated_settings(raw_settings, use_draft=use_draft)
     projects = query_all("SELECT * FROM website_projects WHERE status = 'published' ORDER BY is_featured DESC, sort_order ASC, id DESC")
     creators = query_all("SELECT * FROM website_creators WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC")
     services = query_all("SELECT * FROM website_services WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC")
     testimonials = query_all("SELECT * FROM website_testimonials WHERE is_active = TRUE ORDER BY sort_order ASC, id DESC")
-    return render_template(
+    html = render_template(
         "public_site.html",
         settings=settings,
         projects=projects,
@@ -113,6 +208,43 @@ def public_site():
         testimonials=testimonials,
         is_preview=use_draft,
     )
+    if not use_draft:
+        _SITE_CACHE["html"] = (time.monotonic(), html)
+        resp = make_response(html)
+        resp.headers["Cache-Control"] = "public, max-age=60"
+        return resp
+    return html
+
+
+@website_bp.route("/robots.txt")
+def robots_txt():
+    pub = (os.environ.get("PUBLIC_SITE_URL") or "https://storyzenic.com").rstrip("/")
+    body = f"User-agent: *\nAllow: /site\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: {pub}/sitemap.xml\n"
+    return make_response(body, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600"})
+
+
+@website_bp.route("/sitemap.xml")
+def sitemap_xml():
+    pub = (os.environ.get("PUBLIC_SITE_URL") or "https://storyzenic.com").rstrip("/")
+    projs = query_all("SELECT slug, updated_at FROM website_projects WHERE status = 'published' ORDER BY sort_order ASC, id DESC")
+    urls = [f"{pub}/", f"{pub}/site"] + [f"{pub}/site#work-{p['slug']}" for p in projs]
+    items = "".join(f"<url><loc>{u}</loc><changefreq>weekly</changefreq></url>" for u in urls)
+    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
+    return make_response(xml, 200, {"Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600"})
+
+
+@website_bp.route("/llms.txt")
+def llms_txt():
+    pub = (os.environ.get("PUBLIC_SITE_URL") or "https://storyzenic.com").rstrip("/")
+    raw = query_one("SELECT seo_title, seo_description, contact_email FROM website_settings WHERE id = 1") or {}
+    body = (
+        f"# {raw.get('seo_title') or 'StoryZenic Digital'}\n\n"
+        f"> {raw.get('seo_description') or 'High-retention video post-production studio for creators and brands.'}\n\n"
+        f"- Website: {pub}/site\n"
+        f"- Contact: {raw.get('contact_email') or 'hello@storyzenic.com'}\n"
+        f"- Sitemap: {pub}/sitemap.xml\n"
+    )
+    return make_response(body, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600"})
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +335,7 @@ def api_publish_website():
             SET hero_eyebrow = %s, hero_headline = %s, hero_subheadline = %s,
                 primary_cta_label = %s, primary_cta_url = %s, announcement_banner = %s,
                 default_theme = %s, sections_json = %s, style_json = %s, animation_json = %s,
-                draft_state_json = '{}'::jsonb, updated_by = %s, updated_at = %s
+                updated_by = %s, updated_at = %s
             WHERE id = 1
             RETURNING *
             """,
@@ -242,6 +374,7 @@ def api_publish_website():
             (next_ver, note, Jsonb(snap), g.current_user["id"]),
         )
         rev = cur.fetchone()
+    _invalidate_site_cache()
     log_audit("website_published", "website_revision", rev["id"], new_data={"version": rev["version_number"], "note": note})
     return jsonify({"ok": True, "version": rev["version_number"], "settings": updated})
 
@@ -261,7 +394,7 @@ def api_rollback_revision(rev_id: int):
             SET hero_eyebrow = %s, hero_headline = %s, hero_subheadline = %s,
                 primary_cta_label = %s, primary_cta_url = %s, announcement_banner = %s,
                 default_theme = %s, sections_json = %s, style_json = %s, animation_json = %s,
-                draft_state_json = '{}'::jsonb, updated_by = %s, updated_at = %s
+                updated_by = %s, updated_at = %s
             WHERE id = 1
             RETURNING *
             """,
@@ -286,6 +419,7 @@ def api_rollback_revision(rev_id: int):
             "INSERT INTO website_revisions (version_number, note, snapshot_json, status, created_by) VALUES (%s, %s, %s, 'rolled_back', %s)",
             (next_ver, f"Rollback to v{rev['version_number']}", Jsonb(snap), g.current_user["id"]),
         )
+    _invalidate_site_cache()
     log_audit("website_rolled_back", "website_revision", rev_id, new_data={"restored_version": rev["version_number"]})
     return jsonify({"ok": True, "restored_version": rev["version_number"]})
 
@@ -336,6 +470,7 @@ def api_save_website_settings():
             ),
         )
         updated = cur.fetchone()
+    _invalidate_site_cache()
     log_audit("website_settings_updated", "website_settings", 1, new_data={"hero_headline": updated["hero_headline"]})
     return jsonify({"ok": True, "settings": updated})
 
@@ -413,7 +548,23 @@ def api_upsert_website_project():
 @website_bp.route("/website/api/creators", methods=["POST"])
 @require_module("website", "edit")
 def api_upsert_website_creator():
+    from flask import current_app
     data = request.get_json(silent=True) or {}
+    # Honeypot field: silently reject bots that fill hidden trap field
+    if (data.get("website_hp") or data.get("company_website_hp") or "").strip():
+        return _with_cors(make_response(jsonify({"ok": True, "submission_id": 0}), 201))
+    # Rate limit public contact submissions (max 5 per IP per 10 minutes via DB)
+    if not current_app.config.get("DISABLE_IP_RATE_LIMIT"):
+        ip = request.remote_addr or "unknown"
+        rl_key = f"contact:{ip}"
+        cnt_row = query_one(
+            "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = %s AND attempted_at > (NOW() AT TIME ZONE 'UTC') - INTERVAL '10 minutes'",
+            (rl_key,),
+        )
+        if cnt_row and int(cnt_row["c"] or 0) >= 5:
+            return _with_cors(make_response(jsonify({"ok": False, "error": "Too many inquiries. Please try again shortly."}), 429))
+        with db_cursor(commit=True) as cur:
+            cur.execute("INSERT INTO login_attempts (ip) VALUES (%s)", (rl_key,))
     name = (data.get("name") or "").strip()
     handle = (data.get("handle") or "").strip()
     if not name or not handle:
@@ -613,7 +764,23 @@ def public_website_testimonials():
 def public_website_contact():
     if request.method == "OPTIONS":
         return _with_cors(make_response("", 204))
+    from flask import current_app
     data = request.get_json(silent=True) or {}
+    # Honeypot field: silently reject bots that fill hidden trap field
+    if (data.get("website_hp") or data.get("company_website_hp") or "").strip():
+        return _with_cors(make_response(jsonify({"ok": True, "submission_id": 0}), 201))
+    # Rate limit public contact submissions (max 5 per IP per 10 minutes via DB)
+    if not current_app.config.get("DISABLE_IP_RATE_LIMIT"):
+        ip = request.remote_addr or "unknown"
+        rl_key = f"contact:{ip}"
+        cnt_row = query_one(
+            "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = %s AND attempted_at > (NOW() AT TIME ZONE 'UTC') - INTERVAL '10 minutes'",
+            (rl_key,),
+        )
+        if cnt_row and int(cnt_row["c"] or 0) >= 5:
+            return _with_cors(make_response(jsonify({"ok": False, "error": "Too many inquiries. Please try again shortly."}), 429))
+        with db_cursor(commit=True) as cur:
+            cur.execute("INSERT INTO login_attempts (ip) VALUES (%s)", (rl_key,))
     name = (data.get("name") or "").strip()
     email = (data.get("email") or "").strip()
     brief = (data.get("brief") or "").strip()

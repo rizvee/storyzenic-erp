@@ -1,6 +1,7 @@
 """Database connection and query helpers using psycopg v3 (plain SQL, no ORM)."""
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import contextmanager
 from typing import Any, Iterator
@@ -10,32 +11,42 @@ from flask import current_app, g
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+logger = logging.getLogger("storyzenic.db")
 
 _pool: ConnectionPool | None = None
+_pool_pid: int | None = None
 
 
 def init_pool(database_url: str | None = None) -> ConnectionPool:
-    global _pool
+    global _pool, _pool_pid
     dsn = database_url or os.environ.get(
         "DATABASE_URL",
         "postgresql://storyzenic:storyzenic_dev_pass@localhost:5432/storyzenic_erp",
     )
     if _pool is not None:
-        _pool.close()
+        try:
+            _pool.close()
+        except Exception as exc:
+            logger.warning("Closing previous DB pool failed: %s", exc)
     _pool = ConnectionPool(
         conninfo=dsn,
         min_size=1,
         max_size=10,
         open=True,
         check=ConnectionPool.check_connection,
-        kwargs={"row_factory": dict_row},
+        kwargs={
+            "row_factory": dict_row,
+            "options": "-c statement_timeout=15000 -c lock_timeout=5000",
+        },
     )
+    _pool_pid = os.getpid()
     return _pool
 
 
 def get_pool() -> ConnectionPool:
-    global _pool
-    if _pool is None:
+    global _pool, _pool_pid
+    # Fork safety for gunicorn pre-fork workers: never share a parent PID's pool
+    if _pool is None or _pool_pid != os.getpid():
         dsn = None
         try:
             dsn = current_app.config.get("DATABASE_URL")
@@ -55,9 +66,10 @@ def close_conn(_exc: BaseException | None = None) -> None:
     conn = g.pop("db_conn", None)
     if conn is not None:
         try:
-            conn.rollback()
-        except Exception:
-            pass
+            if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                conn.rollback()
+        except Exception as exc:
+            logger.warning("Connection rollback during teardown failed: %s", exc)
         get_pool().putconn(conn)
 
 

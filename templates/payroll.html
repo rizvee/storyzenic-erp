@@ -139,7 +139,7 @@
       <div class="sz-field"><label>Per-Project Rate</label><input class="br-input" name="per_project_rate" type="number" step="0.01" value="0"></div>
       <div class="sz-field"><label>Earning Trigger</label><select class="br-select" name="earning_trigger"><option value="final_delivery">Final Delivery</option><option value="client_approval">Client Approval</option></select></div>
       <div class="sz-field"><label>Effective From</label><input class="br-input" name="effective_from" type="date"></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Reason</label><input class="br-input" name="reason" required placeholder="Annual appraisal / contract change"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Reason</label><input class="br-input" name="reason" required placeholder="Annual appraisal / contract change" aria-label="Annual appraisal / contract change"></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
         <button type="button" class="br-btn" onclick="document.getElementById('prof-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Submit Profile Change</button>
@@ -154,7 +154,7 @@
     <form id="item-form" class="sz-form-grid">
       <div class="sz-field"><label>Employee</label><select class="br-select" name="employee_id">{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>
       <div class="sz-field"><label>Source Type</label><select class="br-select" name="source_type"><option value="bonus">Bonus</option><option value="deduction">Deduction</option><option value="project">Per-Project</option></select></div>
-      <div class="sz-field"><label>Kind</label><input class="br-input" name="kind" placeholder="rush_job / zero_revision / advance_recovery"></div>
+      <div class="sz-field"><label>Kind</label><input class="br-input" name="kind" placeholder="rush_job / zero_revision / advance_recovery" aria-label="rush_job / zero_revision / advance_recovery"></div>
       <div class="sz-field"><label>Project (optional)</label><select class="br-select" name="project_id"><option value="">—</option>{% for pr in projects %}<option value="{{ pr.id }}">{{ pr.title }}</option>{% endfor %}</select></div>
       <div class="sz-field"><label>Amount</label><input class="br-input" name="amount" type="number" step="0.01" required></div>
       <div class="sz-field"><label>Currency</label><select class="br-select" name="currency"><option>BDT</option><option>USD</option></select></div>

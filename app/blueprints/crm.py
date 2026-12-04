@@ -349,27 +349,18 @@ def api_convert_proposal(proposal_id: int):
         rev_code = "4000" if prop["billing_type"] == "retainer" else "4010"
         rev_acc = query_one("SELECT id FROM accounts WHERE code = %s", (rev_code,))
         if ar_acc and rev_acc and deposit_bdt > Decimal("0.00"):
-            je_num = f"JE-{uuid.uuid4().hex[:8].upper()}"
-            cur.execute(
-                """
-                INSERT INTO journal_entries (entry_number, entry_date, reference_type, reference_id, description, created_by)
-                VALUES (%s, CURRENT_DATE, 'invoice', %s, %s, %s)
-                RETURNING id
-                """,
-                (je_num, invoice_id, f"Invoice {inv_num} ({currency} {deposit_amount})", g.current_user["id"]),
-            )
-            je_id = cur.fetchone()["id"]
-            cur.execute(
-                """
-                INSERT INTO journal_lines (journal_entry_id, account_id, debit_bdt, credit_bdt, currency, amount_fx, fx_rate, memo)
-                VALUES
-                    (%s, %s, %s, 0.00, %s, %s, %s, %s),
-                    (%s, %s, 0.00, %s, %s, %s, %s, %s)
-                """,
-                (
-                    je_id, ar_acc["id"], deposit_bdt, currency, deposit_amount, fx_rate, f"AR {inv_num}",
-                    je_id, rev_acc["id"], deposit_bdt, currency, deposit_amount, fx_rate, f"Revenue {inv_num}",
-                ),
+            from app.blueprints.accounting import post_balanced_journal
+            je_id = post_balanced_journal(
+                cur,
+                date.today(),
+                "invoice",
+                invoice_id,
+                f"Invoice {inv_num} ({currency} {deposit_amount})",
+                [
+                    {"account_id": ar_acc["id"], "debit_bdt": deposit_bdt, "credit_bdt": 0, "currency": currency, "amount_fx": deposit_amount, "fx_rate": fx_rate, "memo": f"AR {inv_num}"},
+                    {"account_id": rev_acc["id"], "debit_bdt": 0, "credit_bdt": deposit_bdt, "currency": currency, "amount_fx": deposit_amount, "fx_rate": fx_rate, "memo": f"Revenue {inv_num}"},
+                ],
+                g.current_user["id"],
             )
             cur.execute("UPDATE invoices SET journal_entry_id = %s WHERE id = %s", (je_id, invoice_id))
 

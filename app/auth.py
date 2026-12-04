@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import secrets
 import time
-from collections import defaultdict
 from datetime import timedelta
 
 from flask import Blueprint, current_app, jsonify, make_response, redirect, render_template, request, session, url_for, g
@@ -15,10 +14,6 @@ from app.rbac import get_user_nav_items, require_login
 from app.utils import utc_now
 
 auth_bp = Blueprint("auth", __name__)
-
-# In-memory per-IP login attempt tracker (sliding 5-minute window, max 15 attempts)
-_IP_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
-
 
 def hash_password(password: str) -> str:
     return generate_password_hash(password, method="scrypt")
@@ -36,17 +31,35 @@ def ensure_csrf_token() -> str:
     return tok
 
 
+IP_WINDOW_SEC = 300
+IP_MAX_ATTEMPTS = 15
+UNIFORM_LOGIN_ERROR = "Invalid email or password."
+
+
 def _is_ip_rate_limited(ip: str) -> bool:
+    """PostgreSQL-backed sliding window shared by every gunicorn worker/replica."""
     if current_app.config.get("DISABLE_IP_RATE_LIMIT"):
         return False
-    now = time.time()
-    recent = [t for t in _IP_ATTEMPTS[ip] if now - t < 300]
-    _IP_ATTEMPTS[ip] = recent
-    return len(recent) >= 15
+    row = query_one(
+        "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = %s AND attempted_at > (NOW() AT TIME ZONE 'UTC') - make_interval(secs => %s)",
+        (ip, IP_WINDOW_SEC),
+    )
+    return int(row["c"]) >= IP_MAX_ATTEMPTS
 
 
 def _record_ip_attempt(ip: str) -> None:
-    _IP_ATTEMPTS[ip].append(time.time())
+    with db_cursor(commit=True) as cur:
+        cur.execute("INSERT INTO login_attempts (ip) VALUES (%s)", (ip,))
+        cur.execute("DELETE FROM login_attempts WHERE attempted_at < (NOW() AT TIME ZONE 'UTC') - INTERVAL '1 day'")
+
+
+def _safe_next_url(raw: str | None, default: str) -> str:
+    """Allow only same-site relative paths (blocks //evil.com, /\\evil.com, absolute URLs)."""
+    if not raw or not raw.startswith("/") or raw.startswith("//") or "\\" in raw:
+        return default
+    if any(ord(c) < 32 for c in raw):
+        return default
+    return raw
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -58,7 +71,7 @@ def login():
     if request.method == "POST":
         ip = request.remote_addr or "unknown"
         if _is_ip_rate_limited(ip):
-            return render_template("login.html", error="Too many login attempts. Try again in 5 minutes."), 429
+            return render_template("login.html", error=UNIFORM_LOGIN_ERROR), 401
 
         email = (request.form.get("email") or "").strip().lower()
         password = request.form.get("password") or ""
@@ -76,7 +89,7 @@ def login():
 
         if user and user["locked_until"] and user["locked_until"] > utc_now():
             log_audit("login_blocked_locked", "user", user["id"], actor_id=user["id"], actor_email=email)
-            return render_template("login.html", error="Account temporarily locked due to failed attempts."), 429
+            return render_template("login.html", error=UNIFORM_LOGIN_ERROR), 401
 
         if not user or user["status"] != "active" or not verify_password(user["password_hash"], password):
             if user:
@@ -88,7 +101,7 @@ def login():
                         (fails, lock_until, user["id"]),
                     )
             log_audit("login_failed", "user", user["id"] if user else email, actor_email=email)
-            error = "Invalid email or password."
+            error = UNIFORM_LOGIN_ERROR
             return render_template("login.html", error=error), 401
 
         with db_cursor(commit=True) as cur:
@@ -102,14 +115,13 @@ def login():
             )
         session.clear()
         session["user_id"] = user["id"]
+        session["session_version"] = int(user.get("session_version") or 1)
         session["csrf_token"] = secrets.token_urlsafe(32)
         session.permanent = True
 
         log_audit("login_success", "user", user["id"], actor_id=user["id"], actor_email=user["email"])
-        next_url = request.args.get("next") or (
-            "/portal" if user["designation_code"] == "client" else "/"
-        )
-        return redirect(next_url)
+        default_url = "/portal" if user["designation_code"] == "client" else "/"
+        return redirect(_safe_next_url(request.args.get("next"), default_url))
 
     return render_template("login.html", error=error)
 
@@ -211,4 +223,27 @@ def api_notifications_read(nid: int):
             "UPDATE notifications SET is_read = TRUE WHERE id = %s AND (user_id = %s OR role_code = %s)",
             (nid, user["id"], user["designation_code"]),
         )
+    return jsonify({"ok": True})
+
+
+@auth_bp.route("/api/auth/change-password", methods=["POST"])
+@require_login
+def api_change_password():
+    data = request.get_json(silent=True) or {}
+    cur_pw = data.get("current_password") or ""
+    new_pw = data.get("new_password") or ""
+    if len(new_pw) < 10:
+        return jsonify({"error": "New password must be at least 10 characters."}), 400
+    user = g.current_user
+    if not verify_password(user["password_hash"], cur_pw):
+        return jsonify({"error": "Current password is incorrect."}), 401
+    new_hash = hash_password(new_pw)
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET password_hash = %s, force_pw_change = FALSE, session_version = session_version + 1 WHERE id = %s RETURNING session_version",
+            (new_hash, user["id"]),
+        )
+        sv = cur.fetchone()["session_version"]
+    session["session_version"] = int(sv)
+    log_audit("password_changed", "user", user["id"])
     return jsonify({"ok": True})

@@ -23,7 +23,7 @@
         <label>Deliverable (Optional)</label>
         <select class="br-input" name="deliverable_id"><option value="">None</option>{% for d in deliverables %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}</select>
       </div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Subject</label><input class="br-input" name="subject" required placeholder="Audio sync check on v2 export"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Subject</label><input class="br-input" name="subject" required placeholder="Audio sync check on v2 export" aria-label="Audio sync check on v2 export"></div>
       <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><textarea class="br-input" name="description" rows="3" required></textarea></div>
       <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Create Support Ticket</button></div>
     </form>
@@ -54,7 +54,7 @@
               <option value="{{ st }}" {{ 'selected' if t.status == st }}>{{ st }}</option>
               {% endfor %}
             </select>
-            <button class="br-btn" style="padding:4px 8px;font-size:11px;" onclick="window.szOpenChatter('support_ticket', {{ t.id }}, '{{ t.ticket_code }}')">Chatter</button>
+            <button class="br-btn" style="padding:4px 8px;font-size:11px;" data-sz-chatter="1" data-entity="support_ticket" data-id="{{ t.id }}" data-label="{{ t.ticket_code }}">Chatter</button>
           </div>
         </div>
         <p style="font-size:13px;color:var(--text-secondary);margin:8px 0;">{{ t.description }}</p>
@@ -64,7 +64,7 @@
         </div>
         {% endfor %}
         <form onsubmit="return replyTicket(event, {{ t.id }})" style="display:flex;gap:6px;margin-top:8px;">
-          <input class="br-input" name="body" required placeholder="Write reply...">
+          <input class="br-input" name="body" required placeholder="Write reply..." aria-label="Write reply...">
           <label style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;"><input type="checkbox" name="is_internal"> Internal</label>
           <button class="br-btn" type="submit">Send</button>
         </form>

@@ -82,7 +82,14 @@ def dashboard():
         mrr_usd = round(mrr_bdt / max(1.0, usd_rate), 2)
         ar_row = query_one(
             """
-            SELECT COUNT(*) AS c, COALESCE(SUM(total_bdt_invoice_date), 0) AS amt
+            SELECT COUNT(*) AS c,
+                   COALESCE(SUM(GREATEST(
+                       total_bdt_invoice_date - COALESCE((
+                           SELECT SUM(p.amount_received_fx * invoices.fx_rate_to_bdt)
+                           FROM payments p WHERE p.invoice_id = invoices.id AND p.status = 'posted'
+                       ), 0),
+                       0
+                   )), 0) AS amt
             FROM invoices
             WHERE status IN ('sent', 'partial') AND due_date < CURRENT_DATE
             """
@@ -252,14 +259,30 @@ def api_command_search():
         for r in query_all("SELECT id, company_name FROM clients WHERE company_name ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
             results.append({"label": f"Client: {r['company_name']}", "meta": "Client", "href": "/clients"})
     if has_permission(user, "production", "view"):
-        for r in query_all("SELECT id, title, stage FROM deliverables WHERE title ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
-            results.append({"label": f"Deliverable: {r['title']}", "meta": r["stage"], "href": "/production"})
+        if user["designation_code"] == "editor":
+            emp = query_one("SELECT id FROM employees WHERE user_id = %s", (user["id"],))
+            if emp:
+                for r in query_all("SELECT id, title, stage FROM deliverables WHERE assigned_editor_id = %s AND title ILIKE %s ORDER BY id DESC LIMIT 5", (emp["id"], like)):
+                    results.append({"label": f"Deliverable: {r['title']}", "meta": r["stage"], "href": "/production"})
+        else:
+            for r in query_all("SELECT id, title, stage FROM deliverables WHERE title ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
+                results.append({"label": f"Deliverable: {r['title']}", "meta": r["stage"], "href": "/production"})
     if has_permission(user, "accounting", "view"):
         for r in query_all("SELECT id, invoice_number, status FROM invoices WHERE invoice_number ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
             results.append({"label": f"Invoice: {r['invoice_number']}", "meta": r["status"], "href": "/accounting"})
     if has_permission(user, "wiki", "view"):
         for r in query_all("SELECT slug, title FROM wiki_pages WHERE title ILIKE %s ORDER BY id DESC LIMIT 4", (like,)):
             results.append({"label": f"Wiki: {r['title']}", "meta": "SOP", "href": f"/wiki?page={r['slug']}"})
+    # Search across custom_field_values (filtered by module RBAC)
+    cf_mod_map = {"lead": ("crm", "/crm"), "client": ("clients", "/clients"), "contract": ("clients", "/clients"), "project": ("production", "/production"), "deliverable": ("production", "/production"), "asset": ("assets", "/assets"), "ticket": ("helpdesk", "/helpdesk")}
+    allowed_types = [et for et, (m, _) in cf_mod_map.items() if has_permission(user, m, "view")]
+    if allowed_types:
+        for cf in query_all(
+            "SELECT entity_type, entity_id, field_key, value_text FROM custom_field_values WHERE entity_type = ANY(%s) AND value_text ILIKE %s ORDER BY updated_at DESC LIMIT 5",
+            (allowed_types, like),
+        ):
+            _, href = cf_mod_map[cf["entity_type"]]
+            results.append({"label": f"{cf['entity_type'].title()} #{cf['entity_id']} ({cf['field_key']}): {cf['value_text'][:40]}", "meta": "Custom Field", "href": href})
     return jsonify({"results": results[:15]})
 
 
@@ -281,6 +304,14 @@ def admin_panel():
             """
         )
         approvals = list_pending_approvals()
+        if user["designation_code"] not in (ROLE_OWNER, "accounts"):
+            for e in employees:
+                if e.get("bank_account_number"):
+                    v = str(e["bank_account_number"])
+                    e["bank_account_number"] = ("••••" + v[-4:]) if len(v) > 4 else "••••"
+                if e.get("wallet_number"):
+                    v = str(e["wallet_number"])
+                    e["wallet_number"] = ("••••" + v[-4:]) if len(v) > 4 else "••••"
     my_emp = query_one("SELECT * FROM employees WHERE user_id = %s", (user["id"],))
     settings = query_all("SELECT * FROM system_settings ORDER BY key")
     return render_template(
@@ -411,9 +442,34 @@ def api_approvals_list():
     return jsonify({"approvals": list_pending_approvals()})
 
 
+_APPROVAL_ENTITY_MODULE = {
+    "invoice": "accounting",
+    "invoice_void": "accounting",
+    "payment": "accounting",
+    "pay_profile": "payroll",
+    "pay_item": "payroll",
+    "payroll_run": "payroll",
+    "contract": "clients",
+    "contract_version": "clients",
+    "credit_adjustment": "clients",
+    "attendance_day": "attendance",
+    "attendance_correction": "attendance",
+    "deliverable": "production",
+    "revision_overage": "production",
+    "employee": "admin",
+}
+
+
 @core_bp.route("/admin/api/approvals/<int:approval_id>/decide", methods=["POST"])
-@require_module("admin", "approve")
+@require_login
 def api_approvals_decide(approval_id: int):
+    appr_row = query_one("SELECT entity_type, action_type FROM approvals WHERE id = %s", (approval_id,))
+    if not appr_row:
+        return jsonify({"error": "Approval request not found"}), 404
+    req_mod = _APPROVAL_ENTITY_MODULE.get(appr_row["entity_type"], "admin")
+    user = g.current_user
+    if user["designation_code"] != ROLE_OWNER and not has_permission(user, req_mod, "approve") and not has_permission(user, "admin", "approve"):
+        return jsonify({"error": f"Forbidden: {req_mod}.approve permission required"}), 403
     data = request.get_json(silent=True) or {}
     decision = data.get("decision")
     note = data.get("decision_note", "")
@@ -463,3 +519,45 @@ def audit_view():
         """
     )
     return render_template("audit.html", logs=rows)
+
+
+@core_bp.route("/admin/api/users/<int:uid>/reset-password", methods=["POST"])
+@require_roles(ROLE_OWNER)
+def api_admin_reset_password(uid: int):
+    from app.auth import hash_password
+    data = request.get_json(silent=True) or {}
+    temp_pw = data.get("temp_password") or ""
+    if len(temp_pw) < 10:
+        return jsonify({"error": "temp_password must be at least 10 characters"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET password_hash = %s, force_pw_change = TRUE, session_version = session_version + 1 WHERE id = %s RETURNING id, email",
+            (hash_password(temp_pw), uid),
+        )
+        row = cur.fetchone()
+    if not row:
+        return jsonify({"error": "User not found"}), 404
+    log_audit("admin_password_reset", "user", uid, new_data={"force_pw_change": True})
+    return jsonify({"ok": True, "user_id": uid, "force_pw_change": True})
+
+
+@core_bp.route("/admin/api/users/<int:uid>/deactivate", methods=["POST"])
+@require_roles(ROLE_OWNER)
+def api_admin_deactivate_user(uid: int):
+    """Offboard user: mark inactive, invalidate sessions via session_version, and revoke all API/bot tokens atomically."""
+    if uid == g.current_user["id"]:
+        return jsonify({"error": "Cannot deactivate your own owner account"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET status = 'inactive', session_version = session_version + 1 WHERE id = %s RETURNING id, email",
+            (uid,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "User not found"}), 404
+        cur.execute("UPDATE mcp_tokens SET is_active = FALSE WHERE user_id = %s", (uid,))
+        cur.execute("UPDATE telegram_user_links SET is_active = FALSE WHERE user_id = %s", (uid,))
+        cur.execute("UPDATE slack_user_links SET is_active = FALSE WHERE user_id = %s", (uid,))
+        cur.execute("UPDATE calendar_feed_tokens SET is_active = FALSE WHERE user_id = %s", (uid,))
+    log_audit("user_deactivated", "user", uid, new_data={"status": "inactive", "tokens_revoked": True})
+    return jsonify({"ok": True, "user_id": uid, "status": "inactive", "tokens_revoked": True})

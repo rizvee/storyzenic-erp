@@ -1,4 +1,4 @@
-"""Encrypted credential vault for Integration Hub secrets (Fernet AES-128-CBC + HMAC)."""
+"""Encrypted credential vault for Integration Hub secrets (MultiFernet AES-128-CBC + HMAC)."""
 from __future__ import annotations
 
 import base64
@@ -7,17 +7,54 @@ import json
 import os
 from typing import Any
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+
+_INSECURE_DEFAULTS = {
+    "",
+    "dev-insecure-change-me",
+    "change-me",
+    "replace-me",
+    "storyzenic-dev-secret",
+}
 
 
-def _derive_fernet() -> Fernet:
-    raw = (
-        os.environ.get("INTEGRATION_ENCRYPTION_KEY")
-        or os.environ.get("SECRET_KEY")
-        or "dev-insecure-change-me"
-    )
-    digest = hashlib.sha256(f"storyzenic-vault-v1:{raw}".encode("utf-8")).digest()
+def _is_production() -> bool:
+    return (os.environ.get("FLASK_ENV") or os.environ.get("ENV") or "").strip().lower() == "production"
+
+
+def _fernet_from_raw(raw_key: str) -> Fernet:
+    # Accept either a raw Fernet base64 key or derive a deterministic 32-byte key via SHA-256
+    digest = hashlib.sha256(f"storyzenic-vault-v1:{raw_key}".encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def _derive_fernet() -> MultiFernet:
+    primary = (os.environ.get("INTEGRATION_ENCRYPTION_KEY") or "").strip()
+    if _is_production() and primary in _INSECURE_DEFAULTS:
+        raise RuntimeError(
+            "INTEGRATION_ENCRYPTION_KEY must be set to a strong, dedicated secret when FLASK_ENV=production."
+        )
+
+    keys: list[Fernet] = []
+    if primary:
+        keys.append(_fernet_from_raw(primary))
+
+    # Optional comma-separated previous keys for zero-downtime MultiFernet rotation
+    prev_raw = (os.environ.get("INTEGRATION_ENCRYPTION_PREVIOUS_KEYS") or "").strip()
+    for part in prev_raw.split(","):
+        p = part.strip()
+        if p and p != primary:
+            keys.append(_fernet_from_raw(p))
+
+    # Non-production / legacy decryption fallback (only when dedicated key is unset or migrating)
+    if not _is_production():
+        legacy = (os.environ.get("SECRET_KEY") or "dev-insecure-change-me").strip()
+        if legacy != primary:
+            keys.append(_fernet_from_raw(legacy))
+
+    if not keys:
+        raise RuntimeError("No valid integration encryption key available.")
+    return MultiFernet(keys)
 
 
 def encrypt_credentials(secrets_dict: dict[str, Any]) -> str:
@@ -35,6 +72,13 @@ def decrypt_credentials(token_str: str) -> dict[str, str]:
         return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
     except (InvalidToken, ValueError, TypeError):
         return {}
+
+
+def rotate_credentials(token_str: str) -> str:
+    """Re-encrypt an existing ciphertext under the current primary key."""
+    if not token_str:
+        return ""
+    return _derive_fernet().rotate(token_str.encode("utf-8")).decode("utf-8")
 
 
 def mask_secret(value: str) -> str:

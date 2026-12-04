@@ -1,12 +1,12 @@
-"""Designation-based RBAC driven by database access_rules."""
+"""Designation-based RBAC driven by database access_rules (with per-request caching)."""
 from __future__ import annotations
 
 from functools import wraps
 from typing import Any, Callable
 
-from flask import abort, g, jsonify, redirect, request, url_for
+from flask import abort, g, has_request_context, jsonify, redirect, request, url_for
 
-from app.db import query_all, query_one
+from app.db import query_all
 
 ROLE_OWNER = "owner"
 ROLE_ACCOUNTS = "accounts"
@@ -19,22 +19,19 @@ ALL_ROLES = [ROLE_OWNER, ROLE_ACCOUNTS, ROLE_PM, ROLE_EDITOR, ROLE_BD, ROLE_CLIE
 
 
 def get_user_access_map(user: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Return effective permissions keyed by module_key for the user (owner gets full access)."""
+    """Return effective permissions keyed by module_key for the user (cached per request on flask.g)."""
     if not user:
         return {}
-    rows = query_all(
-        """
-        SELECT DISTINCT ON (module_key)
-            module_key, module_title, module_group, route_path, icon_key, sort_order,
-            can_view, can_create, can_edit, can_approve
-        FROM access_rules
-        WHERE (user_id = %s OR designation_id = %s)
-        ORDER BY module_key, (user_id IS NOT NULL) DESC
-        """,
-        (user["id"], user["designation_id"]),
-    )
+    uid = user.get("id")
+    if has_request_context():
+        cache = getattr(g, "_rbac_access_cache", None)
+        if cache is None:
+            cache = {}
+            g._rbac_access_cache = cache
+        if uid in cache:
+            return cache[uid]
+
     if user.get("designation_code") == ROLE_OWNER:
-        # Owner always sees and can act on all internal modules (excludes client portal unless testing)
         all_mods = query_all(
             """
             SELECT DISTINCT ON (module_key)
@@ -54,9 +51,28 @@ def get_user_access_map(user: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 "can_edit": True,
                 "can_approve": True,
             }
-        return result
+    else:
+        rows = query_all(
+            """
+            SELECT DISTINCT ON (module_key)
+                module_key, module_title, module_group, route_path, icon_key, sort_order,
+                can_view, can_create, can_edit, can_approve
+            FROM access_rules
+            WHERE (user_id = %s OR designation_id = %s)
+            ORDER BY module_key, (user_id IS NOT NULL) DESC
+            """,
+            (user["id"], user["designation_id"]),
+        )
+        result = {r["module_key"]: r for r in rows if r["can_view"]}
 
-    return {r["module_key"]: r for r in rows if r["can_view"]}
+    if has_request_context():
+        g._rbac_access_cache[uid] = result
+    return result
+
+
+def invalidate_rbac_cache() -> None:
+    if has_request_context() and hasattr(g, "_rbac_access_cache"):
+        g._rbac_access_cache.clear()
 
 
 def get_user_nav_items(user: dict[str, Any]) -> list[dict[str, Any]]:
@@ -83,7 +99,7 @@ def require_login(fn: Callable[..., Any]) -> Callable[..., Any]:
     @wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         if not getattr(g, "current_user", None):
-            if request.path.startswith("/api/") or request.is_json:
+            if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
                 return jsonify({"error": "Authentication required"}), 401
             return redirect(url_for("auth.login", next=request.path))
         return fn(*args, **kwargs)
@@ -97,11 +113,11 @@ def require_module(module_key: str, action: str = "view") -> Callable[[Callable[
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             user = getattr(g, "current_user", None)
             if not user:
-                if request.path.startswith("/api/") or request.is_json:
+                if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
                     return jsonify({"error": "Authentication required"}), 401
                 return redirect(url_for("auth.login", next=request.path))
             if not has_permission(user, module_key, action):
-                if request.path.startswith("/api/") or request.is_json:
+                if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
                     return jsonify({"error": f"Forbidden: missing {module_key}.{action}"}), 403
                 abort(403)
             return fn(*args, **kwargs)
@@ -117,11 +133,11 @@ def require_roles(*role_codes: str) -> Callable[[Callable[..., Any]], Callable[.
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             user = getattr(g, "current_user", None)
             if not user:
-                if request.path.startswith("/api/") or request.is_json:
+                if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
                     return jsonify({"error": "Authentication required"}), 401
                 return redirect(url_for("auth.login", next=request.path))
             if user.get("designation_code") not in role_codes:
-                if request.path.startswith("/api/") or request.is_json:
+                if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
                     return jsonify({"error": "Forbidden for this designation"}), 403
                 abort(403)
             return fn(*args, **kwargs)

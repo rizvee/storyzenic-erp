@@ -55,11 +55,11 @@
       <h3 style="margin:0 0 10px;font-size:15px;">Add / Update Portfolio Project</h3>
       <form id="ws-proj-form" class="sz-form-grid">
         <div class="sz-field"><label>Title</label><input class="br-input" name="title" required></div>
-        <div class="sz-field"><label>Slug</label><input class="br-input" name="slug" placeholder="auto-from-title"></div>
+        <div class="sz-field"><label>Slug</label><input class="br-input" name="slug" placeholder="auto-from-title" aria-label="auto-from-title"></div>
         <div class="sz-field"><label>Category</label><select class="br-input" name="category"><option value="long-form">Long-form</option><option value="short-form">Short-form</option><option value="ai-motion">AI + Motion</option><option value="motion-graphics">Motion Graphics</option><option value="thumbnails">Thumbnails</option></select></div>
         <div class="sz-field"><label>Status</label><select class="br-input" name="status"><option value="published">Published</option><option value="draft">Draft</option></select></div>
         <div class="sz-field"><label>Client / Channel</label><input class="br-input" name="channel_name"></div>
-        <div class="sz-field"><label>Views / Metric</label><input class="br-input" name="views_label" placeholder="1.2M views"></div>
+        <div class="sz-field"><label>Views / Metric</label><input class="br-input" name="views_label" placeholder="1.2M views" aria-label="1.2M views"></div>
         <div class="sz-field" style="grid-column:1/-1;"><label>Video URL (YouTube/Vimeo/Frame)</label><input class="br-input" name="video_url"></div>
         <div class="sz-field" style="grid-column:1/-1;"><label>Summary</label><textarea class="br-input" name="summary" rows="2"></textarea></div>
         <div style="grid-column:1/-1;"><label style="font-size:12px;"><input type="checkbox" name="is_featured"> Featured on Homepage</label></div>
@@ -94,9 +94,9 @@
       <h3 style="margin:0 0 10px;font-size:15px;">Add / Update Creator Roster</h3>
       <form id="ws-creator-form" class="sz-form-grid">
         <div class="sz-field"><label>Creator Name</label><input class="br-input" name="name" required></div>
-        <div class="sz-field"><label>Handle</label><input class="br-input" name="handle" required placeholder="@creator"></div>
-        <div class="sz-field"><label>Metric</label><input class="br-input" name="metric" placeholder="500K"></div>
-        <div class="sz-field"><label>Niche</label><input class="br-input" name="niche" placeholder="Tech &amp; SaaS"></div>
+        <div class="sz-field"><label>Handle</label><input class="br-input" name="handle" required placeholder="@creator" aria-label="@creator"></div>
+        <div class="sz-field"><label>Metric</label><input class="br-input" name="metric" placeholder="500K" aria-label="500K"></div>
+        <div class="sz-field"><label>Niche</label><input class="br-input" name="niche" placeholder="Tech &amp; SaaS" aria-label="Tech &amp; SaaS"></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Creator</button></div>
       </form>
     </div>
@@ -127,7 +127,7 @@
       {% endfor %}
       <form id="ws-svc-form" class="sz-form-grid" style="margin-top:12px;">
         <div class="sz-field"><label>Service Title</label><input class="br-input" name="title" required></div>
-        <div class="sz-field"><label>Price Label</label><input class="br-input" name="price_label" placeholder="$3,500/mo"></div>
+        <div class="sz-field"><label>Price Label</label><input class="br-input" name="price_label" placeholder="$3,500/mo" aria-label="$3,500/mo"></div>
         <div class="sz-field" style="grid-column:1/-1;"><label>Tagline</label><input class="br-input" name="tagline"></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Add Service Package</button></div>
       </form>
@@ -143,7 +143,7 @@
       {% endfor %}
       <form id="ws-testi-form" class="sz-form-grid" style="margin-top:12px;">
         <div class="sz-field"><label>Author</label><input class="br-input" name="author_name" required></div>
-        <div class="sz-field"><label>Metric Badge</label><input class="br-input" name="metric_badge" placeholder="2.4M Views"></div>
+        <div class="sz-field"><label>Metric Badge</label><input class="br-input" name="metric_badge" placeholder="2.4M Views" aria-label="2.4M Views"></div>
         <div class="sz-field" style="grid-column:1/-1;"><label>Quote</label><textarea class="br-input" name="quote" rows="2" required></textarea></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Add Testimonial</button></div>
       </form>

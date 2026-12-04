@@ -60,7 +60,7 @@
           </td>
           <td>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="br-btn" type="button" onclick="openPortalReview({{ d.id }}, '{{ d.title | e }}')">Pin Note ({{ (comments_by_deliv.get(d.id, [])) | length }})</button>
+              <button class="br-btn" type="button" data-action="open-portal-review" data-id="{{ d.id }}" data-title="{{ d.title }}">Pin Note ({{ (comments_by_deliv.get(d.id, [])) | length }})</button>
               {% if d.stage in ['client_review', 'internal_qc'] %}
               <button class="br-btn br-btn-success" onclick="decideCut({{ d.id }}, 'approve')">Approve Cut</button>
               <button class="br-btn br-btn-warn" onclick="decideCut({{ d.id }}, 'revision')">Request Revision</button>
@@ -107,9 +107,9 @@
 <div class="br-card" style="margin-top:16px;">
   <h3 style="margin:0 0 12px;font-size:16px;">Support Helpdesk</h3>
   <form id="portal-ticket-form" class="sz-form-grid" style="margin-bottom:14px;">
-    <div class="sz-field"><label>Subject</label><input class="br-input" name="subject" required placeholder="Need export format tweak"></div>
+    <div class="sz-field"><label>Subject</label><input class="br-input" name="subject" required placeholder="Need export format tweak" aria-label="Need export format tweak"></div>
     <div class="sz-field"><label>Priority</label><select class="br-input" name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></div>
-    <div class="sz-field" style="grid-column:1/-1;"><label>Details</label><input class="br-input" name="description" required placeholder="Describe your request..."></div>
+    <div class="sz-field" style="grid-column:1/-1;"><label>Details</label><input class="br-input" name="description" required placeholder="Describe your request..." aria-label="Describe your request..."></div>
     <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Open Support Ticket</button></div>
   </form>
   {% for t in tickets %}
@@ -125,9 +125,9 @@
     <h3 style="margin-top:0;">Submit Video Brief</h3>
     <form id="brief-form" class="sz-form-grid">
       <div class="sz-field" style="grid-column:1/-1;"><label>Project</label><select class="br-select" name="project_id">{% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Video Title *</label><input class="br-input" name="title" required placeholder="EP17: Market Cycle Breakdown"></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Footage Link (Drive / Dropbox / Frame.io) *</label><input class="br-input" name="raw_footage_url" type="url" required placeholder="https://drive.google.com/..."></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Creative Notes</label><textarea class="br-textarea" name="brief_notes" rows="3" placeholder="Pacing, hook notes, brand references…"></textarea></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Video Title *</label><input class="br-input" name="title" required placeholder="EP17: Market Cycle Breakdown" aria-label="EP17: Market Cycle Breakdown"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Footage Link (Drive / Dropbox / Frame.io) *</label><input class="br-input" name="raw_footage_url" type="url" required placeholder="https://drive.google.com/..." aria-label="https://drive.google.com/..."></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Creative Notes</label><textarea class="br-textarea" name="brief_notes" rows="3" placeholder="Pacing, hook notes, brand references…" aria-label="Pacing, hook notes, brand references…"></textarea></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
         <button type="button" class="br-btn" onclick="document.getElementById('brief-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Submit Brief</button>
@@ -207,6 +207,11 @@ document.getElementById('prv-form').addEventListener('submit', function (e) {
       window.szToast('Timecode comment pinned');
       location.reload();
     });
+});
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="open-portal-review"]');
+  if (b) openPortalReview(Number(b.dataset.id), b.dataset.title);
 });
 </script>
 {% endblock %}

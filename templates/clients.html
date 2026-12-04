@@ -43,7 +43,7 @@
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="br-btn" onclick="addVersion({{ c.id }}, {{ c.monthly_fee }}, {{ c.included_revisions }})">New Version</button>
               <button class="br-btn br-btn-warn" onclick="adjustRetainer({{ c.version_id }})">Adjust Credits</button>
-              <button class="br-btn" onclick="window.szOpenChatter('contract', {{ c.id }}, '{{ c.contract_code }}')">Chatter</button>
+              <button class="br-btn" data-sz-chatter="1" data-entity="contract" data-id="{{ c.id }}" data-label="{{ c.contract_code }}">Chatter</button>
               <button class="br-btn" onclick="window.szFetch('/api/esign/create',{method:'POST',body:JSON.stringify({entity_type:'contract',entity_id:{{ c.id }}})}).then(function(r){return r.json();}).then(function(d){if(d.ok){window.szToast('E-Sign: '+d.sign_url);window.open(d.sign_url,'_blank');}})">E-Sign</button>
             </div>
           </td>
@@ -92,8 +92,8 @@
             <option value="color">Color Grade</option><option value="audio">Audio / SFX</option><option value="brand_do_dont">Brand Do/Don't</option><option value="editing">Editing</option>
           </select>
         </div>
-        <div class="sz-field"><label>Rule Title *</label><input class="br-input" name="rule_title" required placeholder="Use Bebas + Inter, never Comic Sans"></div>
-        <div class="sz-field" style="grid-column:1/-1;"><label>Directive / Editor Prompt *</label><textarea class="br-input" name="content" rows="3" required placeholder="Cut 3-sec visual hook, warm teal/gold LUT, -14 LUFS loudness..."></textarea></div>
+        <div class="sz-field"><label>Rule Title *</label><input class="br-input" name="rule_title" required placeholder="Use Bebas + Inter, never Comic Sans" aria-label="Use Bebas + Inter, never Comic Sans"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Directive / Editor Prompt *</label><textarea class="br-input" name="content" rows="3" required placeholder="Cut 3-sec visual hook, warm teal/gold LUT, -14 LUFS loudness..." aria-label="Cut 3-sec visual hook, warm teal/gold LUT, -14 LUFS loudness..."></textarea></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Style Rule</button></div>
       </form>
     </div>

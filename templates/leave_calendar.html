@@ -44,7 +44,7 @@
       <div class="sz-field"><label>Swap Partner</label><select class="br-input" name="target_employee_id"><option value="">Optional partner</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>
       <div class="sz-field"><label>Date</label><input class="br-input" type="date" name="swap_date" required></div>
       <div class="sz-field"><label>Target Shift</label><select class="br-input" name="target_shift_id">{% for s in shifts %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Reason</label><input class="br-input" name="reason" placeholder="Covering evening edit handoff"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Reason</label><input class="br-input" name="reason" placeholder="Covering evening edit handoff" aria-label="Covering evening edit handoff"></div>
       <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Submit Shift Swap</button></div>
     </form>
   </div>

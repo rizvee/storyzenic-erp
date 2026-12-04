@@ -1,7 +1,8 @@
-"""Standalone LAN Sync Agent for ZKTeco K40 with local offline queue and HTTPS push."""
+"""Standalone LAN Sync Agent for ZKTeco K40 with incremental watermark, chunked push & atomic offline queue."""
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -12,20 +13,44 @@ import urllib.request
 from sync_agent.mock_k40 import generate_mock_punches
 from sync_agent.zk_pull import pull_punches_from_k40
 
-QUEUE_FILE = Path(__file__).resolve().parent / "queue.json"
+BASE_DIR = Path(__file__).resolve().parent
+QUEUE_FILE = BASE_DIR / "queue.json"
+STATE_FILE = BASE_DIR / "sync_state.json"
+MAX_CHUNK_SIZE = 500
+
+
+def _atomic_write_json(path: Path, data: object) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def load_queue() -> list[dict]:
     if not QUEUE_FILE.exists():
         return []
     try:
-        return json.loads(QUEUE_FILE.read_text(encoding="utf-8"))
+        data = json.loads(QUEUE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
     except Exception:
         return []
 
 
 def save_queue(items: list[dict]) -> None:
-    QUEUE_FILE.write_text(json.dumps(items, indent=2), encoding="utf-8")
+    _atomic_write_json(QUEUE_FILE, items)
+
+
+def load_since_utc() -> datetime | None:
+    if not STATE_FILE.exists():
+        return None
+    try:
+        raw = json.loads(STATE_FILE.read_text(encoding="utf-8")).get("last_since_utc")
+        return datetime.fromisoformat(raw) if raw else None
+    except Exception:
+        return None
+
+
+def save_since_utc(dt: datetime) -> None:
+    _atomic_write_json(STATE_FILE, {"last_since_utc": dt.astimezone(timezone.utc).isoformat()})
 
 
 def push_to_erp(erp_url: str, device_token: str, payload: dict) -> dict:
@@ -39,7 +64,7 @@ def push_to_erp(erp_url: str, device_token: str, payload: dict) -> dict:
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=20) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -51,28 +76,39 @@ def run_sync_cycle(
     transport: str = "tcp",
     mock: bool = False,
 ) -> dict:
+    since_utc = load_since_utc()
     if mock:
         pulled = {"punches": generate_mock_punches(), "clock_drift_seconds": 0, "record_count": 6}
     else:
-        pulled = pull_punches_from_k40(device_ip, port=port, transport=transport)
+        pulled = pull_punches_from_k40(device_ip, port=port, transport=transport, since_utc=since_utc)
 
     queue = load_queue()
-    combined = queue + pulled["punches"]
+    combined = queue + (pulled.get("punches") or [])
     if not combined:
         return {"ok": True, "pushed": 0, "queued": 0}
 
-    payload = {
-        "punches": combined,
-        "clock_drift_seconds": pulled.get("clock_drift_seconds", 0),
-        "record_count": pulled.get("record_count"),
-    }
-    try:
-        res = push_to_erp(erp_url, device_token, payload)
-        save_queue([])
-        return res
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        save_queue(combined)
-        return {"ok": False, "queued": len(combined), "error": str(exc)}
+    pushed_total = 0
+    remaining: list[dict] = []
+    last_resp: dict = {"ok": True}
+
+    for idx in range(0, len(combined), MAX_CHUNK_SIZE):
+        chunk = combined[idx : idx + MAX_CHUNK_SIZE]
+        payload = {
+            "punches": chunk,
+            "clock_drift_seconds": pulled.get("clock_drift_seconds", 0),
+            "record_count": pulled.get("record_count"),
+        }
+        try:
+            last_resp = push_to_erp(erp_url, device_token, payload)
+            pushed_total += len(chunk)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            remaining = combined[idx:]
+            save_queue(remaining)
+            return {"ok": False, "pushed": pushed_total, "queued": len(remaining), "error": str(exc)}
+
+    save_queue([])
+    save_since_utc(datetime.now(timezone.utc))
+    return {"ok": True, "pushed": pushed_total, "queued": 0, "last_response": last_resp}
 
 
 if __name__ == "__main__":

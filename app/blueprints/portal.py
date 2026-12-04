@@ -180,12 +180,16 @@ def api_submit_brief():
 @portal_bp.route("/portal/api/deliverables/<int:deliv_id>/decision", methods=["POST"])
 @require_module("portal", "approve")
 def api_client_decision(deliv_id: int):
+    from app.blueprints.production import execute_stage_transition
+
     cl = _client_scope()
     if not cl:
         return jsonify({"error": "No client scope"}), 403
     deliv = query_one("SELECT * FROM deliverables WHERE id = %s AND client_id = %s", (deliv_id, cl["id"]))
     if not deliv:
         return jsonify({"error": "Deliverable not found"}), 404
+    if deliv["stage"] != "client_review":
+        return jsonify({"error": f"Deliverable is in '{deliv['stage']}' stage; client decision is only allowed during 'client_review'."}), 409
 
     data = request.get_json(silent=True) or {}
     decision = data.get("decision")
@@ -193,54 +197,31 @@ def api_client_decision(deliv_id: int):
     if decision not in ("approve", "revision"):
         return jsonify({"error": "decision must be 'approve' or 'revision'"}), 400
 
-    with db_cursor(commit=True) as cur:
-        if decision == "approve":
+    target_stage = "final_delivery" if decision == "approve" else "revisions"
+    payload, code = execute_stage_transition(
+        deliv_id,
+        target_stage,
+        g.current_user["id"],
+        note=notes or ("Client approved via portal" if decision == "approve" else "Client requested revision via portal"),
+    )
+    if code >= 400:
+        return jsonify(payload), code
+
+    if decision == "approve":
+        with db_cursor(commit=True) as cur:
             cur.execute(
-                """
-                UPDATE deliverables
-                SET stage = 'final_delivery',
-                    sla_status = 'delivered',
-                    client_approved_at = (NOW() AT TIME ZONE 'UTC'),
-                    delivered_at = COALESCE(delivered_at, NOW() AT TIME ZONE 'UTC'),
-                    updated_at = (NOW() AT TIME ZONE 'UTC')
-                WHERE id = %s
-                RETURNING *
-                """,
+                "UPDATE deliverables SET client_approved_at = COALESCE(client_approved_at, NOW() AT TIME ZONE 'UTC') WHERE id = %s",
                 (deliv_id,),
             )
-            updated = cur.fetchone()
-            _maybe_generate_editor_pay_item(cur, updated, "client_approval", g.current_user["id"])
-            log_audit("portal_cut_approved", "deliverable", deliv_id)
-            return jsonify({"ok": True, "stage": "final_delivery"})
+        log_audit("portal_cut_approved", "deliverable", deliv_id)
+        return jsonify({"ok": True, "stage": "final_delivery"})
 
-        # Revision requested
-        new_rev = (deliv["revision_count"] or 0) + 1
-        overage = new_rev > (deliv["included_revisions_snapshot"] or 0)
-        cur.execute(
-            """
-            UPDATE deliverables
-            SET stage = 'revisions',
-                revision_count = %s,
-                extra_revision_overage_flagged = CASE WHEN %s THEN TRUE ELSE extra_revision_overage_flagged END,
-                extra_revision_approved = CASE WHEN %s THEN FALSE ELSE extra_revision_approved END,
-                updated_at = (NOW() AT TIME ZONE 'UTC')
-            WHERE id = %s
-            """,
-            (new_rev, overage, overage, deliv_id),
-        )
-        cur.execute(
-            "INSERT INTO revisions (deliverable_id, round_number, requested_by_type, requested_by_id, notes, is_overage) VALUES (%s, %s, 'client', %s, %s, %s)",
-            (deliv_id, new_rev, g.current_user["id"], notes, overage),
-        )
-        push_notification(
-            title=f"Client Revision Requested: {deliv['title']}",
-            body=notes or f"Round {new_rev}",
-            link="/production",
-            severity="danger" if overage else "warn",
-            role_code="pm",
-            commit=False,
-        )
-    return jsonify({"ok": True, "stage": "revisions", "overage_flagged": overage})
+    log_audit("portal_revision_requested", "deliverable", deliv_id, new_data={"notes": notes})
+    return jsonify({
+        "ok": True,
+        "stage": "revisions",
+        "overage_flagged": bool(payload.get("overage_triggered") or payload.get("overage_flagged")),
+    })
 
 
 @portal_bp.route("/portal/api/deliverables/<int:deliv_id>/review-comments", methods=["POST"])

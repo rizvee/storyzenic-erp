@@ -147,7 +147,7 @@
       <div class="sz-field"><label>Start (UTC ISO) *</label><input class="br-input" name="start_at" type="datetime-local" required></div>
       <div class="sz-field"><label>End (UTC ISO) *</label><input class="br-input" name="end_at" type="datetime-local" required></div>
       <div class="sz-field" style="grid-column:1/-1;"><label>Deliverable (Optional)</label><select class="br-select" name="deliverable_id"><option value="">— General / Render Session —</option>{% for d in deliverables %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}</select></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Notes</label><input class="br-input" name="notes" placeholder="4K color pass / DaVinci render"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Notes</label><input class="br-input" name="notes" placeholder="4K color pass / DaVinci render" aria-label="4K color pass / DaVinci render"></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="br-btn" onclick="document.getElementById('bk-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Confirm Booking</button>
@@ -160,7 +160,7 @@
   <div class="sz-modal">
     <h3 style="margin-top:0;">Add Hardware Asset</h3>
     <form id="hw-form" class="sz-form-grid">
-      <div class="sz-field"><label>Asset Tag *</label><input class="br-input" name="asset_tag" required placeholder="SZ-WS-02"></div>
+      <div class="sz-field"><label>Asset Tag *</label><input class="br-input" name="asset_tag" required placeholder="SZ-WS-02" aria-label="SZ-WS-02"></div>
       <div class="sz-field"><label>Category</label><input class="br-input" name="category" value="Workstation"></div>
       <div class="sz-field" style="grid-column:1/-1;"><label>Brand / Model *</label><input class="br-input" name="brand_model" required></div>
       <div class="sz-field"><label>Serial #</label><input class="br-input" name="serial_number"></div>

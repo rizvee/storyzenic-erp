@@ -671,3 +671,102 @@
     hydrateIcons();
   }
 })();
+
+
+/* Delegated XSS-safe Chatter launcher (data-sz-chatter + data-entity + data-id + data-label) */
+document.addEventListener('click', function (ev) {
+  var btn = ev.target && ev.target.closest ? ev.target.closest('[data-sz-chatter]') : null;
+  if (!btn) return;
+  if (typeof window.szOpenChatter === 'function') {
+    window.szOpenChatter(
+      btn.getAttribute('data-entity') || '',
+      Number(btn.getAttribute('data-id') || 0),
+      btn.getAttribute('data-label') || ''
+    );
+  }
+});
+
+/* Global double-submit guard on HTML <form> submissions */
+document.addEventListener('submit', function (ev) {
+  var form = ev.target;
+  if (!form || form.tagName !== 'FORM' || form.dataset.szSubmitting === '1') {
+    if (form && form.dataset.szSubmitting === '1') ev.preventDefault();
+    return;
+  }
+  form.dataset.szSubmitting = '1';
+  var btns = form.querySelectorAll('button[type="submit"], input[type="submit"]');
+  btns.forEach(function (b) { b.disabled = true; b.setAttribute('aria-busy', 'true'); });
+  setTimeout(function () {
+    form.dataset.szSubmitting = '';
+    btns.forEach(function (b) { b.disabled = false; b.removeAttribute('aria-busy'); });
+  }, 4000);
+});
+
+
+/* Universal Custom Fields drawer/modal across all 7 entities (lead, client, contract, project, deliverable, asset, ticket) */
+window.szOpenCustomFields = async function (entityType, entityId, label) {
+  var modal = document.getElementById('sz-cf-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'sz-cf-modal';
+    modal.className = 'br-modal-bg';
+    modal.innerHTML =
+      '<div class="br-modal" style="max-width:480px;">' +
+      '<h3 id="sz-cf-title" style="margin-bottom:12px;">Custom Fields</h3>' +
+      '<form id="sz-cf-form" class="sz-form-grid"></form>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">' +
+      '<button type="button" class="br-btn" id="sz-cf-cancel">Close</button>' +
+      '<button type="button" class="br-btn br-btn-primary" id="sz-cf-save">Save Fields</button>' +
+      '</div></div>';
+    document.body.appendChild(modal);
+    document.getElementById('sz-cf-cancel').addEventListener('click', function () { modal.classList.remove('open'); });
+  }
+  document.getElementById('sz-cf-title').textContent = 'Custom Fields — ' + (label || (entityType + ' #' + entityId));
+  var form = document.getElementById('sz-cf-form');
+  form.innerHTML = '<p style="color:var(--text-muted);font-size:12px;">Loading…</p>';
+  modal.classList.add('open');
+  try {
+    var r = await window.szFetch('/settings/api/custom-fields/' + encodeURIComponent(entityType) + '/' + Number(entityId));
+    var d = await r.json();
+    if (!r.ok) { form.innerHTML = '<p style="color:var(--danger);">' + esc(d.error || 'Failed to load') + '</p>'; return; }
+    var fields = d.fields || [];
+    var vals = d.values || {};
+    if (!fields.length) {
+      form.innerHTML = '<p style="color:var(--text-muted);font-size:12.5px;">No custom fields defined for <strong>' + esc(entityType) + '</strong> yet. Add them in Settings Hub.</p>';
+      return;
+    }
+    form.innerHTML = fields.map(function (f) {
+      var cur = vals[f.field_key] || '';
+      var req = f.is_required ? ' required' : '';
+      var input = '';
+      if (f.field_type === 'select' && Array.isArray(f.options_json) && f.options_json.length) {
+        input = '<select class="br-input" name="' + esc(f.field_key) + '"' + req + '><option value="">—</option>' +
+          f.options_json.map(function (o) { return '<option value="' + esc(o) + '"' + (cur === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+      } else if (f.field_type === 'checkbox') {
+        input = '<label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="' + esc(f.field_key) + '"' + (cur === 'true' ? ' checked' : '') + '> Enabled</label>';
+      } else {
+        var t = (f.field_type === 'number' || f.field_type === 'date' || f.field_type === 'url') ? f.field_type : 'text';
+        input = '<input class="br-input" type="' + t + '" name="' + esc(f.field_key) + '" value="' + esc(cur) + '"' + req + '>';
+      }
+      return '<div class="sz-field"><label>' + esc(f.label) + (f.is_required ? ' *' : '') + '</label>' + input + '</div>';
+    }).join('');
+    document.getElementById('sz-cf-save').onclick = async function () {
+      var payload = {};
+      fields.forEach(function (f) {
+        var el = form.elements[f.field_key];
+        if (!el) return;
+        payload[f.field_key] = f.field_type === 'checkbox' ? (el.checked ? 'true' : 'false') : el.value;
+      });
+      var sr = await window.szFetch('/settings/api/custom-fields/' + encodeURIComponent(entityType) + '/' + Number(entityId), {
+        method: 'POST',
+        body: JSON.stringify({ values: payload })
+      });
+      var sd = await sr.json();
+      if (!sr.ok) { window.szToast(sd.error || 'Validation failed', 'error'); return; }
+      window.szToast('Custom fields saved', 'success');
+      modal.classList.remove('open');
+    };
+  } catch (e) {
+    form.innerHTML = '<p style="color:var(--danger);">Error loading custom fields.</p>';
+  }
+};

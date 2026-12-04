@@ -3,7 +3,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from pathlib import Path
 from fpdf import FPDF
+
+FONTS_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts"
+
+
+def _has_unicode_fonts() -> bool:
+    return (FONTS_DIR / "NotoSans-Regular.ttf").exists()
+
+
+def _safe_text(val: Any, unicode_ready: bool = False) -> str:
+    if unicode_ready:
+        return "" if val is None else str(val)
+    return _ascii(val)
 
 
 def _ascii(val: Any) -> str:
@@ -179,7 +192,7 @@ def build_payslip_pdf(payslip: dict[str, Any], employee: dict[str, Any], run: di
     pdf.ln(6)
 
     snap = payslip.get("snapshot_json") or {}
-    lines = snap.get("lines") or []
+    lines = snap.get("lines") or [{"kind": it.get("type", "earning"), "description": it.get("desc", ""), "amount_bdt": it.get("amount_bdt", "0.00")} for it in (snap.get("items") or [])]
     _section_heading(pdf, "Earnings & Deductions")
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(35, 7, "Category", border="B")

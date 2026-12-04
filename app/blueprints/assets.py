@@ -1,6 +1,7 @@
 """Hardware & Software License Assets blueprint."""
 from __future__ import annotations
 
+from psycopg import errors as pg_errors
 from flask import Blueprint, g, jsonify, render_template, request
 
 from app.audit import log_audit
@@ -182,44 +183,50 @@ def api_create_booking():
     if end_dt <= start_dt:
         return jsonify({"error": "end_at must be after start_at"}), 400
 
-    conflict = query_one(
-        """
-        SELECT ab.id, ab.start_at, ab.end_at, e.full_name AS holder
-        FROM asset_bookings ab
-        JOIN employees e ON e.id = ab.employee_id
-        WHERE ab.asset_id = %s
-          AND ab.status IN ('confirmed', 'in_use')
-          AND ab.start_at < %s
-          AND ab.end_at > %s
-        LIMIT 1
-        """,
-        (asset_id, end_dt, start_dt),
-    )
-    if conflict:
-        return jsonify({
-            "error": f"Double-booking conflict: already reserved by {conflict['holder']} during this window.",
-            "conflict_booking_id": conflict["id"],
-        }), 409
-
-    with db_cursor(commit=True) as cur:
-        cur.execute(
-            """
-            INSERT INTO asset_bookings (asset_id, employee_id, deliverable_id, project_title, start_at, end_at, status, notes, booked_by)
-            VALUES (%s, %s, %s, %s, %s, %s, 'confirmed', %s, %s)
-            RETURNING *
-            """,
-            (
-                asset_id,
-                emp_id,
-                data.get("deliverable_id") or None,
-                (data.get("project_title") or "").strip(),
-                start_dt,
-                end_dt,
-                (data.get("notes") or "").strip(),
-                g.current_user["id"],
-            ),
-        )
-        bk = cur.fetchone()
+    try:
+        with db_cursor(commit=True) as cur:
+            cur.execute("SELECT id FROM hardware_assets WHERE id = %s FOR UPDATE", (asset_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Hardware asset not found"}), 404
+            cur.execute(
+                """
+                SELECT ab.id, ab.start_at, ab.end_at, e.full_name AS holder
+                FROM asset_bookings ab
+                JOIN employees e ON e.id = ab.employee_id
+                WHERE ab.asset_id = %s
+                  AND ab.status IN ('confirmed', 'in_use')
+                  AND ab.start_at < %s
+                  AND ab.end_at > %s
+                LIMIT 1
+                """,
+                (asset_id, end_dt, start_dt),
+            )
+            conflict = cur.fetchone()
+            if conflict:
+                return jsonify({
+                    "error": f"Double-booking conflict: already reserved by {conflict['holder']} during this window.",
+                    "conflict_booking_id": conflict["id"],
+                }), 409
+            cur.execute(
+                """
+                INSERT INTO asset_bookings (asset_id, employee_id, deliverable_id, project_title, start_at, end_at, status, notes, booked_by)
+                VALUES (%s, %s, %s, %s, %s, %s, 'confirmed', %s, %s)
+                RETURNING *
+                """,
+                (
+                    asset_id,
+                    emp_id,
+                    data.get("deliverable_id") or None,
+                    (data.get("project_title") or "").strip(),
+                    start_dt,
+                    end_dt,
+                    (data.get("notes") or "").strip(),
+                    g.current_user["id"],
+                ),
+            )
+            bk = cur.fetchone()
+    except pg_errors.ExclusionViolation:
+        return jsonify({"error": "Double-booking conflict: asset is already reserved during this window."}), 409
     log_audit("asset_booked", "asset_booking", bk["id"], new_data={"asset_id": asset_id, "employee_id": emp_id})
     return jsonify({"ok": True, "booking": bk}), 201
 

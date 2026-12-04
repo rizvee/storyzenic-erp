@@ -78,6 +78,27 @@ def execute_plugin(plugin_id: int, actor_id: int | None, input_payload: dict[str
             )
         return {"ok": False, "status": "blocked", "error": "Handler not on security allowlist"}
 
+    _PERM_TO_MODULE = {
+        "read:production": ("production", "view"),
+        "read:leads": ("crm", "view"),
+        "read:clients": ("clients", "view"),
+    }
+    if actor_id is not None:
+        from app.rbac import has_permission
+        actor = query_one(
+            "SELECT u.*, d.code AS designation_code FROM users u JOIN designations d ON d.id = u.designation_id WHERE u.id = %s AND u.status = 'active'",
+            (actor_id,),
+        )
+        for perm in spec.get("required_permissions") or []:
+            mod, act = _PERM_TO_MODULE.get(perm, ("admin", "approve"))
+            if not has_permission(actor, mod, act):
+                with db_cursor(commit=True) as cur:
+                    cur.execute(
+                        "INSERT INTO plugin_executions (plugin_id, triggered_by, status, input_json, output_json) VALUES (%s, %s, 'blocked', %s, %s)",
+                        (plugin_id, actor_id, Jsonb(input_payload or {}), Jsonb({"error": f"Missing required permission: {perm}"})),
+                    )
+                return {"ok": False, "status": "blocked", "error": f"Forbidden: missing required permission {perm}"}
+
     fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] = spec["fn"]
     try:
         output = fn(plugin.get("config_json") or {}, input_payload or {})

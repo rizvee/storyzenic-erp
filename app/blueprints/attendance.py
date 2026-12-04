@@ -323,7 +323,9 @@ def api_request_correction():
     """Remote check-in or missing-punch correction (Dual-Control approval)."""
     data = request.get_json(silent=True) or {}
     emp = query_one("SELECT id FROM employees WHERE user_id = %s", (g.current_user["id"],))
-    emp_id = data.get("employee_id") or (emp["id"] if emp else None)
+    role = g.current_user.get("designation_code")
+    own_emp = query_one("SELECT id FROM employees WHERE user_id = %s", (g.current_user["id"],))
+    emp_id = data.get("employee_id") if role in ("owner", "pm", "accounts") and data.get("employee_id") else (own_emp["id"] if own_emp else None) or (emp["id"] if emp else None)
     if not emp_id:
         return jsonify({"error": "employee_id required"}), 400
     work_date = data.get("work_date") or today_dhaka().isoformat()
@@ -361,7 +363,9 @@ def api_request_correction():
 @require_module("attendance", "edit")
 def api_map_device_user():
     data = request.get_json(silent=True) or {}
-    emp_id = data.get("employee_id")
+    role = g.current_user.get("designation_code")
+    own_emp = query_one("SELECT id FROM employees WHERE user_id = %s", (g.current_user["id"],))
+    emp_id = data.get("employee_id") if role in ("owner", "pm", "accounts") and data.get("employee_id") else (own_emp["id"] if own_emp else None)
     duid = str(data.get("device_user_id") or "").strip()
     if not emp_id or not duid:
         return jsonify({"error": "employee_id and device_user_id required"}), 400

@@ -228,13 +228,29 @@ def run_once() -> None:
     logger.info("Worker tick complete: sla=%s, stale_devices=%s, sub_alerts=%s, retainer_drafts=%s, overdue_auto=%s, auto_q=%s, oauth_ref=%s", sla, stale, subs, rets, inv_auto, auto_q, oauth_ref)
 
 
+HEARTBEAT_FILE = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/worker_healthy")
+
+
+def write_heartbeat() -> None:
+    """Touch the liveness file after each successful tick (consumed by the Docker healthcheck)."""
+    try:
+        with open(HEARTBEAT_FILE, "w", encoding="utf-8") as fh:
+            fh.write(str(time.time()))
+    except OSError as exc:  # pragma: no cover - fs failure only
+        logger.warning("Could not write worker heartbeat: %s", exc)
+
+
 def main() -> None:
-    init_pool()
+    from app import create_app
+
+    app = create_app()
     poll_sec = int(os.environ.get("WORKER_POLL_SECONDS", "60"))
     logger.info("Starting StoryZenic Digital background worker (interval=%ss)", poll_sec)
     while True:
         try:
-            run_once()
+            with app.app_context():
+                run_once()
+            write_heartbeat()
         except Exception as exc:
             logger.exception("Worker tick failed: %s", exc)
         time.sleep(poll_sec)
