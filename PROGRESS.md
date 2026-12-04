@@ -1,0 +1,87 @@
+# StoryZenic Digital ERP — Progress Tracker
+
+**Last Updated:** 2026-12-04 21:20 +06:00
+**Current Stage:** Navigation Overhaul, Unified Settings Hub, Deep Sub-Modules & Master Calendar Complete — 48 Pytest Checks Passing
+
+## Stage Checklist
+- [x] **Step 0: Environment & Reference Bootstrap**
+  - Extracted `loftique-frontend-demo.zip` into `.vendor/loftique-demo`
+  - Cloned `anthropics/claude-plugins-official` and `Trac-Systems/intercom` into `.vendor/`
+  - Verified WSL2 Docker Engine 29.1.3 & Docker Compose 2.40.3 operational
+- [x] **Stage 1: Foundation, Database, Auth, RBAC & StoryZenic Shell**
+  - `docker-compose.yml` (`app`, `postgres`, `worker`, `caddy` prod profile), `Dockerfile`, `.env.example`, `Caddyfile`
+  - Full 9-group SQL schema migrations (`001`–`004`) + `migrate.py`
+  - Auth (`scrypt`, rate limiting, `HttpOnly`/`SameSite=Lax` cookies, CSRF), DB-driven `access_rules` RBAC
+  - Immutable `audit_log` (with PostgreSQL `BEFORE UPDATE OR DELETE` trigger) + Dual-Control `approvals` (`creator_id <> approver_id`)
+  - Rebranded StoryZenic Digital dark-mode shell with Yellow accents + `seed.py` + EN/BN SOP-01
+- [x] **Stage 2: CRM, Clients, Contracts, Production Pipeline & Team Capacity**
+  - CRM Leads, Framer HMAC webhook, Proposal builder, 1-click conversion → Client + Contract v1 + Project + Deposit Invoice + BD Commission
+  - Versioned contracts (`contract_versions`) + Dual-Control retainer credit adjustments
+  - 7-stage Kanban (`footage_received` → `final_delivery`), links-only asset history, revision overage PM approval guard, 80%/100% SLA worker alerts
+  - 4-week editor capacity heatmap & smart assignment suggestions + EN/BN SOP-02
+- [x] **Stage 3: Multi-Currency Accounting, Payroll Engine, ZKTeco K40 Attendance & Assets**
+  - Agency Chart of Accounts, multi-currency invoices, Wise/Payoneer/Bank settlements with automatic FX Gain/Loss (`4200`/`5300`), Dual-Control Void + reversing journals, Trial Balance (`diff == 0.00`), Account Ledger, Expenses, Project Profitability, Subscriptions Register with Loftique SaaS icons & 14-day alerts
+  - Effective-dated Pay Profiles, Bonuses/Deductions, Project Payout Budget Ceiling red flag, Monthly Payroll Run + immutable Payslips
+  - ZKTeco K40 `pyzk` pull module + standalone LAN Sync Agent (`sync_agent/agent.py`) with offline queue + mock generator + `/api/v1/attendance/push` + midnight-crossing shift engine
+  - Hardware & Software License Assets + EN/BN SOP-03
+- [x] **Stage 4: White-Labeled Client Portal, Executive BI, QA & VPS Runbook**
+  - White-labeled Client Portal (`/portal`) hiding internal editor names by default
+  - Executive BI (`/bi`) with Chart.js revenue & AR aging charts, MRR, TAT, on-time delivery %, attendance %, pay % of revenue
+  - `DEPLOY_VPS.md`, `scripts/vps_hardening.sh`, `scripts/backup.sh`, `scripts/restore_test.sh`, EN/BN SOP-04, `README.md`
+  - Full `pytest` suite (`27 passed`) + live DB backup/restore drill
+- [x] **Studio-Grade UI/UX Overhaul (`story-zenic-website-v2-main` Alignment)**
+  - Extracted `story-zenic-website-v2-main.zip` into `.vendor/storyzenic-web-v2/` and copied `static/brand/*.svg` + `static/img/marks/*.svg`
+  - Upgraded `brand.css`, `brand.js`, and `base.html`: exact `#030406` / `#090b0f` / `#FFF33E` tokens (`#8f7200` light contrast), `Inter` + `Space Grotesk` + `tabular-nums`, `localStorage('sz-theme')` dark/light toggle, lockup switcher, `Ctrl+K` quick-jump command modal, slide-in toast stack, and dark-mode `.sz-mark` icon contrast filter
+  - Upgraded all templates: ambient login & portal glow, Production 7-stage Kanban with SLA progress bars + link attachment modal, theme-synced Chart.js (`260px` responsive containers) on `/bi`, `StudioMetricsBand` KPI cards, and SVG marks across Production, CRM, Capacity, Subscriptions, and Admin AI adapters
+- [x] **Phase A: Deep Gap Analysis & Architecture Plan**
+  - Inspected `storyzenic-erp` (`001`–`004` + blueprints/adapters) and `story-zenic-website-v2-main` (`project.ts`, `siteSettings.ts`, `studio-showcase-data.ts`, `api/contact`, `api/indexnow`)
+  - Documented Frappe/Odoo modules, encrypted Integration Hub, MCP Server (`/api/v1/mcp`), and Website Studio CMS in `docs/EXPANSION_ANALYSIS.md`
+- [x] **Phase B: Frappe & Odoo Enterprise Modules (`005`+ & `007`)**
+  - Universal `chatter_messages` + `scheduled_activities` with `@mentions`, Activity Scheduler, and `window.szOpenChatter(...)` modal across Leads, Contracts, Deliverables, Invoices, Support Tickets
+  - No-Code Workflow `automation_rules` + `automation_runs` (`lead.created`, `deliverable.stage_changed`, `attendance.late`, `invoice.overdue`) with JSON predicates, idempotency, and 3-attempt `dead_letter` retry queue in `worker.py`
+  - Branded HTML-to-PDF Print Views (`/print/...`) and `fpdf2` binary `%PDF` downloads (`/pdf/...`) for Proposals, Invoices, and Payslips
+  - Auditable Tokenized Web E-Sign (`/sign/<token>`), Client Helpdesk Tickets (`/helpdesk` + `/portal`), EN/BN Wiki (`/wiki`), Leave & Holiday Calendar + Dual-Control Shift Swaps (`/leave-calendar`), and Vendors & Purchase Orders (`/vendors` posting to `5400`/`2010` AP + void reversals)
+- [x] **Phase C: External Integrations Hub, Plugins & MCP Server**
+  - Encrypted Credential Vault (`app/crypto_vault.py` Fernet AES-128 + HMAC) in `/integrations` covering Slack, Telegram (`telegram_user_links`), Discord, Gmail, Custom SMTP/IMAP + SPF/DKIM/DMARC DNS checker, Google Drive, HubSpot, Framer replay, Vercel, IndexNow, Sanity, and AI Gateway
+  - Allowlisted Sandboxed Micro-Plugin Registry (`/integrations/plugins`, rejecting unapproved handlers)
+  - JSON-RPC 2.0 MCP Server (`/api/v1/mcp`) with Bearer tokens, RBAC permission checks, and `audit_log` tracking
+- [x] **Phase D: Main Public Website Studio CMS (`/website` + Public API)**
+  - CMS CRUD for Site Settings, Portfolio Projects, Creator Roster, Services, Testimonials, and Contact Submissions Inbox with 1-click "Convert to CRM Lead"
+  - Seeded real `story-zenic-website-v2-main` data (`STUDIO_METRICS`, `REAL_YOUTUBE_PROJECTS`, `CREATOR_ROSTER`, `AUDIENCE_SEGMENTS`)
+  - Headless CORS Public JSON API (`/api/public/v1/website/*`) + Vercel Deploy Hook / IndexNow Ping / Sanity Sync bridges + Live Preview modal
+- [x] **Phase E: Always-Live Localhost & Full E2E QA/QC Gate**
+  - Added `scripts/keep_erp_live.ps1` + README always-live docs + EN/BN `05-integrations-website-studio.md` SOPs
+  - Verified full `pytest` suite (`33 passed`), Playwright E2E across all 21 ERP routes + `/portal`, Dark/Light theme switching, zero console/page/HTTP errors, and documented in `QA_QC_REPORT.md`
+- [x] **Phase 1: Unslop Audit (`erkamyaman/unslop-anything`)**
+  - Cloned `erkamyaman/unslop-anything` into `.vendor/unslop-anything/` and scanned templates/CSS/JS via `detect.js`
+  - Fixed `:focus-visible` keyboard outlines, `aria-label` hydration across inputs, removed `hover-scale` transforms, added `@media (prefers-reduced-motion: reduce)`, refined tracked-caps labels & login task heading, created `.unslop-anything/chart.md` & `docs/UNSLOP_AUDIT.md`
+- [x] **Phase 2: Executive Command Center (`/`)**
+  - Role-scoped real-time MRR (BDT/USD), deliverables, SLA risk, editor utilization %, today's attendance, overdue AR, pending approvals, integration health, scheduled activities, and chatter feed in `app/blueprints/core.py` & `templates/dashboard.html`
+  - Per-user customizable layout (`user_dashboard_layouts`) + upgraded `Ctrl+K` Command Palette with live record search (`/api/command/search`)
+- [x] **Phase 3: Zero-Hardcode Module Settings Engine (`008`)**
+  - Added `module_settings`, `custom_field_definitions`, `custom_field_values` (`app/settings_engine.py`, `app/blueprints/settings_api.py`) + reusable `window.szOpenModuleSettings` drawer across modules
+  - Refactored `worker.py`, `production.py`, `payroll.py`, `accounting.py`, `attendance.py`, and `enterprise.py` to read operational policies dynamically
+- [x] **Phase 4: Live Visual Website Studio Canvas (`/website/editor`) & Same-Server Hosting (`/site` + `storyzenic.com`)**
+  - Dual-host isolation in `app/__init__.py` + `Caddyfile`; live public site `/site` (`templates/public_site.html`) using local creator/brand assets & inline CRM contact form
+  - Split-screen WYSIWYG builder (`/website/editor`) with Desktop/Tablet/Mobile toggles, drag-and-drop section reordering, live style & animation studio controls, Draft/Publish, and `website_revisions` 1-click Rollback
+- [x] **Phase 5: 44-Provider Integration Library & Live OAuth2 Gateway**
+  - Expanded `PROVIDER_CATALOG` to 44 categorized & searchable providers (`migrations/010_provider_categories.sql`)
+  - Implemented PKCE + CSRF `state` OAuth2 start/consent-gateway/callback flow (`/integrations/oauth/<provider>/start`, `/gateway/<provider>`, `/callback`), Fernet token encryption, and `worker.py` token auto-refresh
+- [x] **Phase 6: Rebuild, Expand Pytest + Playwright QC & Keep `localhost:5050` Live**
+  - Applied migrations `008`–`010` + idempotent `seed.py` (44 integration providers & zero-hardcode defaults)
+  - Verified full `pytest -v` suite (`37 passed`), Playwright live browser QC across `/`, `/website/editor`, `/site`, `/integrations` (including Live OAuth Gateway), and Module Settings drawers
+  - Updated EN/BN SOP-06 and `QA_QC_REPORT.md`; `scripts/keep_erp_live.ps1` keeping `http://localhost:5050` & `http://localhost:5050/site` continuously live
+- [x] **Industry Benchmark, UI Polish, Deep BI, & Agentic Studio Bridge (`011`–`012`)**
+  - **Phase 0:** Documented cross-research synthesis (`RecReview`, `Scoro/COR/Productive`, `farmerswife/Cirkus`, `cgwire/Kitsu`, `Frame.io/Slack/Drive/Grok MCP`) in `docs/INDUSTRY_BENCHMARK_ARCHITECTURE.md`
+  - **Phase 1:** Added `5px` custom dark/light scrollbars, 36px SVG icon badges + live module counts on `/`, and server-side sanitized Markdown SOP Viewer (`markdown==3.7` + `bleach==6.2.0` in `app/markdown_utils.py`) with auto-TOC, copy-code headers, EN/BN switcher, side-by-side comparison, Print CSS, and Live Preview in `/wiki`
+  - **Phase 2 (`011_industry_erp_features.sql`):** Implemented RecReview Client-Wait SLA Pause Engine (`sla_paused_at` / `sla_paused_seconds`) in `production.py` & `worker.py`, Scoro Sold-vs-Consumed Burn Rate % & >85% Over-Servicing Alerts, farmerswife Workstation/Gear Bookings with `409` overlap conflict rejection + Resource Timeline in `/assets`, and Kitsu Timecode Video Review (`review_comments`) + Convert Unresolved to Revision Round in `/production` & `/portal`
+  - **Phase 3 (`app/analytics_service.py`):** Expanded `/bi`, `/bi/api/summary`, and `/bi/export.csv` with Date Range (`7d/30d/90d/YTD/All`), Currency (`BDT/USD`), Client Profitability & Effective Hourly Rate Matrix, 90-Day Bookings-vs-Earned-vs-Cash Forecast, AR Aging, FX Gain/Loss trend, Retainer Burn Health, Editor Efficiency Leaderboard (Internal TAT excluding client wait), Stage Bottlenecks, CRM Source ROI, and Punctuality/OT
+  - **Phase 4 (`012_agentic_workflow_bridge.sql`):** Built Client Style Memory Bank (`/clients`), Frame.io Review Webhook (`/api/v1/webhooks/review` with idempotency), Slack Interactive Actions (`/api/v1/webhooks/slack/actions`), and expanded `app/mcp_server.py` to 13 RBAC-scoped tools (`attach_deliverable_link`, `get_client_style_memory`, `append_client_style_memory`, `get_editor_availability`, `advance_deliverable_stage`, `log_review_comment`, `get_analytics_summary`)
+  - **Phase 5:** Applied `011`–`012`, updated `seed.py`, published EN/BN SOP-07, passed full `pytest -v` (**44 passed**), and verified live Playwright renders across Dark & Light themes (`0` console/page/HTTP errors)
+- [x] **Navigation Shell Overhaul, Unified Settings Hub, Deep Sub-Modules & Master Calendar (`013`)**
+  - **Phase 1:** Replaced redundant `Ctrl+K` inputs with single topbar search pill, dynamic breadcrumbs, live Asia/Dhaka `BST` clock, `+ New` quick create dropdown, enriched Notification Bell popover (pending approvals + SLA alerts + mentions), Account dropdown, 5 collapsible accordion sidebar groups, pinned bottom `Settings Hub`, and balanced 5-col KPI row (`.sz-grid-5`)
+  - **Phase 2:** Built role-protected Unified Settings Hub (`/settings` via `app/blueprints/settings_hub.py` + `templates/settings.html`) covering Organization/Branding, all 10 `module_settings` policies, Custom Fields Studio (including `contract`), Security/Audit posture, and `/settings/export.json` backup snapshot
+  - **Phase 3:** Upgraded functional sub-module tabs across CRM (+ Bulk Assign), Clients (Retainer Burn & Chatter Comms), Production (Filtered List, Review Studio Queue, SLA Monitor, Templates), Accounting (Overview & Cashflow), Payroll, Attendance, Assets, Helpdesk, and Wiki
+  - **Phase 4 (`013_master_calendar.sql`):** Built Unified Master Studio Calendar (`/calendar`, Month/Week/Day/Agenda grids, custom events + deliverable SLAs + CRM activities + gear bookings + leaves/Fridays + role-scoped finance due dates, `/calendar/export.ics`, tokenized `.ics` feed, and 2 MCP calendar tools)
+  - **Phase 5:** Applied `013`, updated `seed.py`, published EN/BN SOP-08, passed **48/48** pytest cases, fixed light-mode `.br-btn` contrast & `.br-nav-item` button styling, and kept `http://localhost:5050` & `/site` live
+

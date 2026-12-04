@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Vendors &amp; Purchase Orders — {{ app_name }}{% endblock %}
+{% block page_title %}VENDORS &amp; PURCHASE ORDERS{% endblock %}
+{% block page_sub %}FREELANCERS · GEAR SUPPLIERS · AP DOUBLE-ENTRY BILLING{% endblock %}
+{% block back_url %}/accounting{% endblock %}
+
+{% block content %}
+<div class="sz-grid-2">
+  <div class="br-card">
+    <span class="sz-eyebrow" style="margin-bottom:10px;"><span class="sz-eyebrow-dot"></span>Add Vendor / Freelancer</span>
+    <form id="vendor-form" class="sz-form-grid">
+      <div class="sz-field"><label>Name</label><input class="br-input" name="name" required placeholder="Studio Gear BD"></div>
+      <div class="sz-field"><label>Type</label><select class="br-input" name="vendor_type"><option value="freelancer">Freelancer</option><option value="hardware">Hardware</option><option value="software">Software</option><option value="agency">Partner Agency</option></select></div>
+      <div class="sz-field"><label>Email</label><input class="br-input" name="email" placeholder="vendor@example.com"></div>
+      <div class="sz-field"><label>Currency</label><select class="br-input" name="currency"><option value="BDT">BDT</option><option value="USD">USD</option><option value="EUR">EUR</option></select></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Add Vendor</button></div>
+    </form>
+  </div>
+
+  <div class="br-card">
+    <span class="sz-eyebrow" style="margin-bottom:10px;"><span class="sz-eyebrow-dot"></span>New Purchase Order</span>
+    <form id="po-form" class="sz-form-grid">
+      <div class="sz-field"><label>Vendor</label><select class="br-input" name="vendor_id">{% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Project (Optional)</label><select class="br-input" name="project_id"><option value="">General Ops</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Amount</label><input class="br-input" type="number" step="0.01" name="amount" required></div>
+      <div class="sz-field"><label>Currency</label><select class="br-input" name="currency"><option value="BDT">BDT</option><option value="USD">USD</option></select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><input class="br-input" name="description" required placeholder="3D Motion Pack / NVMe Drive"></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Create Purchase Order</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="br-card" style="margin-top:16px;">
+  <h3 style="margin:0 0 12px;font-size:15px;">Purchase Orders ({{ purchase_orders | length }})</h3>
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>PO #</th><th>Vendor</th><th>Description</th><th class="sz-num">Amount</th><th class="sz-num">BDT</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for po in purchase_orders %}
+        <tr>
+          <td><code>{{ po.po_number }}</code></td>
+          <td>{{ po.vendor_name }} <span class="br-badge">{{ po.vendor_type }}</span></td>
+          <td>{{ po.description }}</td>
+          <td class="sz-num">{{ po.currency }} {{ po.amount }}</td>
+          <td class="sz-num">{{ po.amount_bdt }}</td>
+          <td><span class="br-badge {{ 'ok' if po.status == 'billed' else ('danger' if po.status == 'voided' else 'warn') }}">{{ po.status }}</span></td>
+          <td style="display:flex;gap:6px;">
+            {% if po.status in ('draft', 'approved') %}
+            <button class="br-btn br-btn-success" style="padding:4px 8px;font-size:11px;" onclick="postBill({{ po.id }})">Post AP Bill</button>
+            {% endif %}
+            {% if po.status != 'voided' %}
+            <button class="br-btn br-btn-danger" style="padding:4px 8px;font-size:11px;" onclick="voidPo({{ po.id }})">Void</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="sz-empty">No purchase orders yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById('vendor-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/vendors/api/vendors', {
+    method: 'POST',
+    body: JSON.stringify({ name: f.name.value, vendor_type: f.vendor_type.value, email: f.email.value, currency: f.currency.value })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); else window.szToast(d.error || 'Error', 'error'); });
+};
+document.getElementById('po-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/vendors/api/purchase-orders', {
+    method: 'POST',
+    body: JSON.stringify({ vendor_id: Number(f.vendor_id.value), project_id: f.project_id.value ? Number(f.project_id.value) : null, amount: f.amount.value, currency: f.currency.value, description: f.description.value })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); else window.szToast(d.error || 'Error', 'error'); });
+};
+function postBill(id) {
+  window.szFetch('/vendors/api/purchase-orders/' + id + '/post-bill', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); else window.szToast(d.error || 'Error', 'error'); });
+}
+function voidPo(id) {
+  window.szFetch('/vendors/api/purchase-orders/' + id + '/void', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); else window.szToast(d.error || 'Error', 'error'); });
+}
+</script>
+{% endblock %}

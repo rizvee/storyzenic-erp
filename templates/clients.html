@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}Clients &amp; Contracts — {{ app_name }}{% endblock %}
+{% block page_title %}CLIENTS &amp; CONTRACTS{% endblock %}
+{% block page_sub %}VERSIONED TERMS · RETAINER CREDITS · SLA RULES{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs">
+  <button class="sz-tab active" data-tab="contracts">Active Contracts ({{ contracts | length }})</button>
+  <button class="sz-tab" data-tab="clients">Client Directory ({{ clients | length }})</button>
+  <button class="sz-tab" data-tab="burn">Retainer Burn &amp; Credits</button>
+  <button class="sz-tab" data-tab="style-memory">Style Memory Bank ({{ style_memory | length }})</button>
+  <button class="sz-tab" data-tab="comms">Client Communications ({{ client_comms | length }})</button>
+  <button class="sz-tab" data-tab="versions">Version History ({{ versions_history | length }})</button>
+  <button class="br-btn" style="margin-left:auto;" type="button" onclick="window.szOpenModuleSettings('clients', 'client')">Settings</button>
+  <button class="br-btn br-btn-primary" onclick="openModal('client-modal')">+ New Client</button>
+</div>
+
+<div class="sz-panel active" id="tab-contracts">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Code</th><th>Client / Title</th><th>Ver</th><th>Type &amp; Fee</th><th>Allowance</th><th>Burn Rate</th><th>Revisions</th><th>SLA</th><th class="sz-num">Credits Left</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for c in contracts %}
+        {% set burn = retainer_burn.get(c.contract_code) %}
+        <tr>
+          <td><strong>{{ c.contract_code }}</strong></td>
+          <td>{{ c.company_name }}<div style="font-size:11px;color:var(--text-muted);">{{ c.title }}</div></td>
+          <td><span class="br-badge accent">v{{ c.version_number }}</span></td>
+          <td>{{ c.billing_type }} · <strong>{{ c.currency }} {{ c.monthly_fee }}</strong></td>
+          <td>{{ c.monthly_deliverables }}/mo ({{ c.rollover_rule }})</td>
+          <td>
+            {% if burn %}
+            <span class="br-badge {% if burn.over_servicing %}bad{% elif burn.burn_pct >= 60 %}warn{% else %}ok{% endif %}">
+              {{ burn.consumed_hours }}h / {{ burn.sold_hours }}h ({{ burn.burn_pct }}%)
+            </span>
+            {% else %}—{% endif %}
+          </td>
+          <td>{{ c.included_revisions }} incl · +{{ c.currency }} {{ c.extra_revision_fee }}</td>
+          <td class="sz-timer" style="text-align:left;">{{ c.sla_turnaround_hours }}h</td>
+          <td class="sz-num"><strong>{{ c.retainer_credits_remaining }}</strong></td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="br-btn" onclick="addVersion({{ c.id }}, {{ c.monthly_fee }}, {{ c.included_revisions }})">New Version</button>
+              <button class="br-btn br-btn-warn" onclick="adjustRetainer({{ c.version_id }})">Adjust Credits</button>
+              <button class="br-btn" onclick="window.szOpenChatter('contract', {{ c.id }}, '{{ c.contract_code }}')">Chatter</button>
+              <button class="br-btn" onclick="window.szFetch('/api/esign/create',{method:'POST',body:JSON.stringify({entity_type:'contract',entity_id:{{ c.id }}})}).then(function(r){return r.json();}).then(function(d){if(d.ok){window.szToast('E-Sign: '+d.sign_url);window.open(d.sign_url,'_blank');}})">E-Sign</button>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="10" class="sz-empty">No active contracts yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-clients">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Company</th><th>Primary Contact</th><th>Currency</th><th>Terms</th><th>Hide Editor Names</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for cl in clients %}
+        <tr>
+          <td><strong>{{ cl.company_name }}</strong></td>
+          <td>{{ cl.primary_contact_name }}<div style="font-size:11px;color:var(--text-muted);">{{ cl.primary_email }}</div></td>
+          <td><span class="br-badge">{{ cl.billing_currency }}</span></td>
+          <td>Net {{ cl.payment_terms_days }}d</td>
+          <td><span class="br-badge {% if cl.hide_editor_names %}ok{% endif %}">{{ 'Hidden' if cl.hide_editor_names else 'Visible' }}</span></td>
+          <td><span class="br-badge accent">{{ cl.status.upper() }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="sz-empty">No clients registered yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-style-memory">
+  <div class="sz-grid-2" style="grid-template-columns:minmax(280px,360px) 1fr;gap:16px;">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Add Client Style Rule</h3>
+      <form id="style-mem-form" class="sz-form-grid">
+        <div class="sz-field" style="grid-column:1/-1;"><label>Client</label>
+          <select class="br-select" name="client_id">{% for cl in clients %}<option value="{{ cl.id }}">{{ cl.company_name }}</option>{% endfor %}</select>
+        </div>
+        <div class="sz-field"><label>Category</label>
+          <select class="br-select" name="category">
+            <option value="hook">Hook</option><option value="pacing">Pacing</option><option value="fonts">Fonts &amp; GFX</option>
+            <option value="color">Color Grade</option><option value="audio">Audio / SFX</option><option value="brand_do_dont">Brand Do/Don't</option><option value="editing">Editing</option>
+          </select>
+        </div>
+        <div class="sz-field"><label>Rule Title *</label><input class="br-input" name="rule_title" required placeholder="Use Bebas + Inter, never Comic Sans"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Directive / Editor Prompt *</label><textarea class="br-input" name="content" rows="3" required placeholder="Cut 3-sec visual hook, warm teal/gold LUT, -14 LUFS loudness..."></textarea></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Style Rule</button></div>
+      </form>
+    </div>
+    <div class="br-card">
+      <h3 style="margin:0 0 12px;font-size:15px;">Institutional Client Style Memory Bank</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Client</th><th>Category</th><th>Rule</th><th>Source</th><th>Action</th></tr></thead>
+          <tbody>
+            {% for sr in style_memory %}
+            <tr>
+              <td><strong>{{ sr.company_name }}</strong></td>
+              <td><span class="br-badge accent">{{ sr.category | upper }}</span></td>
+              <td><strong>{{ sr.rule_title }}</strong><div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">{{ sr.content }}</div></td>
+              <td><span class="br-badge">{{ sr.source }}</span></td>
+              <td><button class="br-btn br-btn-danger" type="button" onclick="archiveStyleRule({{ sr.id }})">Archive</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="sz-empty">No style memory rules saved yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-burn">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Contract</th><th>Client</th><th>Sold Hours</th><th>Consumed Hours</th><th>Burn Rate</th><th>Credits Remaining</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for c in contracts %}
+        {% set burn = retainer_burn.get(c.contract_code) %}
+        <tr>
+          <td><strong>{{ c.contract_code }}</strong></td>
+          <td>{{ c.company_name }}</td>
+          <td>{{ burn.sold_hours if burn else 40 }}h</td>
+          <td>{{ burn.consumed_hours if burn else 0 }}h</td>
+          <td>{% if burn %}<span class="br-badge {% if burn.over_servicing %}bad{% elif burn.burn_pct >= 65 %}warn{% else %}ok{% endif %}">{{ burn.burn_pct }}%</span>{% else %}—{% endif %}</td>
+          <td><strong>{{ c.retainer_credits_remaining }}</strong> / {{ c.monthly_deliverables }}</td>
+          <td><button class="br-btn br-btn-warn" onclick="adjustRetainer({{ c.version_id }})">Adjust Credits</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-comms">
+  <div class="br-card">
+    <h3 style="margin:0 0 12px;font-size:15px;">Recent Client &amp; Contract Chatter Log</h3>
+    {% for cm in client_comms %}
+    <div style="padding:10px 0;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;gap:10px;">
+      <div><strong>{{ cm.author_name or 'System' }}</strong> · <span class="br-badge">{{ cm.entity_type }} #{{ cm.entity_id }}</span><div style="font-size:13px;color:var(--text-secondary);margin-top:3px;">{{ cm.body }}</div></div>
+      <span class="sz-timer" style="font-size:11px;color:var(--text-muted);">{{ cm.created_at | dhaka }}</span>
+    </div>
+    {% else %}
+    <div class="sz-empty">No client communications logged yet. Open Chatter on any client/contract to record notes.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-versions">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Contract</th><th>Version</th><th class="sz-num">Fee</th><th>Deliverables</th><th>Revisions</th><th>SLA</th><th>Notes</th></tr></thead>
+      <tbody>
+        {% for v in versions_history %}
+        <tr>
+          <td>{{ v.contract_code }}</td>
+          <td><span class="br-badge accent">v{{ v.version_number }}</span></td>
+          <td class="sz-num"><strong>{{ v.currency }} {{ v.monthly_fee }}</strong></td>
+          <td>{{ v.monthly_deliverables }}</td>
+          <td>{{ v.included_revisions }} (+{{ v.extra_revision_fee }})</td>
+          <td>{{ v.sla_turnaround_hours }}h</td>
+          <td>{{ v.terms_notes or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-modal-backdrop" id="client-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Add Client</h3>
+    <form id="client-form" class="sz-form-grid">
+      <div class="sz-field"><label>Company Name *</label><input class="br-input" name="company_name" required></div>
+      <div class="sz-field"><label>Primary Contact</label><input class="br-input" name="primary_contact_name"></div>
+      <div class="sz-field"><label>Email</label><input class="br-input" name="primary_email" type="email"></div>
+      <div class="sz-field"><label>Billing Currency</label><select class="br-select" name="billing_currency"><option>USD</option><option>EUR</option><option>GBP</option><option>BDT</option></select></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="br-btn" onclick="closeModal('client-modal')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Save Client</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-tab').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-tab').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+document.getElementById('client-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/clients/api/clients', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Client created');
+      location.reload();
+    });
+});
+
+function addVersion(cid, fee, revs) {
+  var newFee = prompt('New monthly fee:', fee);
+  if (newFee === null) return;
+  var notes = prompt('Version notes (old version remains preserved):', 'Updated retainer terms') || '';
+  window.szFetch('/clients/api/contracts/' + cid + '/versions', {
+    method: 'POST',
+    body: JSON.stringify({ monthly_fee: newFee, included_revisions: revs, terms_notes: notes })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Contract v' + res.j.version.version_number + ' created');
+      location.reload();
+    });
+}
+
+function adjustRetainer(versionId) {
+  var delta = prompt('Credit adjustment (+/- integer, e.g. 2 or -1):', '1');
+  if (!delta) return;
+  var reason = prompt('Reason for dual-control approval:', 'Rollover adjustment');
+  if (!reason) return;
+  window.szFetch('/clients/api/contract-versions/' + versionId + '/retainer-adjust', {
+    method: 'POST',
+    body: JSON.stringify({ delta_credits: parseInt(delta, 10), reason: reason })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Submitted for dual-control approval #' + res.j.approval_id, 'warn');
+    });
+}
+var smf = document.getElementById('style-mem-form');
+if (smf) {
+  smf.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = {};
+    new FormData(smf).forEach(function (v, k) { body[k] = v; });
+    window.szFetch('/clients/api/' + body.client_id + '/style-memory', {
+      method: 'POST', body: JSON.stringify(body)
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+        window.szToast('Client style memory saved');
+        location.reload();
+      });
+  });
+}
+function archiveStyleRule(id) {
+  window.szFetch('/clients/api/style-memory/' + id + '/delete', { method: 'POST', body: '{}' })
+    .then(function (r) { if (r.ok) { window.szToast('Rule archived'); location.reload(); } });
+}
+</script>
+{% endblock %}

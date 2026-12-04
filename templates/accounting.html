@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% block title %}Billing &amp; Accounting — {{ app_name }}{% endblock %}
+{% block page_title %}BILLING &amp; ACCOUNTING{% endblock %}
+{% block page_sub %}MULTI-CURRENCY · DOUBLE-ENTRY JOURNAL · FX GAIN/LOSS · PROFITABILITY{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs">
+  <button class="sz-tab active" data-tab="overview">Overview &amp; Cashflow</button>
+  <button class="sz-tab" data-tab="invoices">Invoices ({{ invoices | length }})</button>
+  <button class="sz-tab" data-tab="payments">Payments &amp; FX ({{ payments | length }})</button>
+  <button class="sz-tab" data-tab="trial">Trial Balance (Diff: {{ tb.difference }} BDT)</button>
+  <button class="sz-tab" data-tab="journal">Journal ({{ journal_entries | length }})</button>
+  <button class="sz-tab" data-tab="expenses">Expenses ({{ expenses | length }})</button>
+  <button class="sz-tab" data-tab="profit">Project Profitability</button>
+  <button class="sz-tab" data-tab="fx">FX Rates</button>
+  <button class="br-btn" style="margin-left:auto;" type="button" onclick="window.szOpenModuleSettings('accounting')">Settings</button>
+  <a class="br-btn" href="/accounting/subscriptions">Subscriptions →</a>
+  <button class="br-btn br-btn-primary" onclick="document.getElementById('inv-modal').classList.add('open')">+ New Invoice</button>
+</div>
+
+<div class="sz-panel active" id="tab-overview">
+  {% set total_inv_bdt = invoices | rejectattr('status', 'equalto', 'voided') | map(attribute='total_bdt_invoice_date') | sum %}
+  {% set total_cash_bdt = payments | rejectattr('status', 'equalto', 'voided') | map(attribute='actual_bdt_received') | sum %}
+  {% set open_ar_bdt = invoices | selectattr('status', 'in', ['sent', 'partial']) | map(attribute='total_bdt_invoice_date') | sum %}
+  <div class="sz-grid-4" style="margin-bottom:16px;">
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Total Invoiced (BDT)</div><div class="sz-kpi-num" style="color:var(--brand-yellow);">{{ "{:,.0f}".format(total_inv_bdt) }}</div><div class="sz-kpi-sub">{{ invoices | length }} total invoices</div></div>
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Settled Cash (BDT)</div><div class="sz-kpi-num" style="color:var(--br-in);">{{ "{:,.0f}".format(total_cash_bdt) }}</div><div class="sz-kpi-sub">{{ payments | length }} posted settlements</div></div>
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Open AR Balance</div><div class="sz-kpi-num" style="color:var(--br-amber);">{{ "{:,.0f}".format(open_ar_bdt) }}</div><div class="sz-kpi-sub">Awaiting client settlement</div></div>
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Trial Balance Proof</div><div class="sz-kpi-num" style="color:var(--br-in);">{{ tb.difference }} BDT</div><div class="sz-kpi-sub">Double-entry DR = CR invariant</div></div>
+  </div>
+  <div class="br-card">
+    <h3 style="margin:0 0 8px;font-size:15px;">Latest Posted Invoices</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a class="br-btn" href="/bi">Open Deep Financial BI</a>
+      <a class="br-btn" href="/vendors">Vendors &amp; Accounts Payable →</a>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-invoices">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Invoice #</th><th>Client</th><th>Milestone</th><th class="sz-num">FX Amount</th><th class="sz-num">Rate</th><th class="sz-num">BDT Value</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for inv in invoices %}
+        <tr>
+          <td><strong>{{ inv.invoice_number }}</strong><div style="font-size:11px;color:var(--text-muted);">Due {{ inv.due_date }}</div></td>
+          <td>{{ inv.client_name }}</td>
+          <td><span class="br-badge">{{ inv.milestone_type }}</span></td>
+          <td class="sz-num"><strong>{{ inv.currency }} {{ inv.total_amount }}</strong></td>
+          <td class="sz-num">{{ inv.fx_rate_to_bdt }}</td>
+          <td class="sz-num">{{ inv.total_bdt_invoice_date }} BDT</td>
+          <td><span class="br-badge {% if inv.status == 'paid' %}ok{% elif inv.status == 'voided' %}bad{% elif inv.status == 'partial' %}warn{% else %}accent{% endif %}">{{ inv.status.upper() }}</span></td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <a class="br-btn" style="padding:4px 8px;font-size:11px;" href="/print/invoice/{{ inv.id }}" target="_blank">Print</a>
+              <a class="br-btn" style="padding:4px 8px;font-size:11px;" href="/pdf/invoice/{{ inv.id }}.pdf" target="_blank">PDF</a>
+              <button class="br-btn" style="padding:4px 8px;font-size:11px;" onclick="window.szOpenChatter('invoice', {{ inv.id }}, '{{ inv.invoice_number }}')">Chatter</button>
+              {% if inv.status in ['draft', 'sent', 'partial'] %}
+              <button class="br-btn br-btn-primary" onclick="openSettle({{ inv.id }}, '{{ inv.invoice_number }}', '{{ inv.currency }}', {{ inv.total_amount - inv.paid_fx }}, {{ inv.fx_rate_to_bdt }})">Settle</button>
+              <button class="br-btn br-btn-danger" onclick="requestVoid({{ inv.id }})">Void</button>
+              {% elif inv.status == 'voided' %}
+              <span style="font-size:11px;color:var(--br-out);">{{ inv.void_reason }}</span>
+              {% else %}
+              <span class="br-badge ok">Settled</span>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="sz-empty">No invoices issued yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-payments">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Date</th><th>Invoice</th><th>Client</th><th>Channel</th><th class="sz-num">Received FX</th><th class="sz-num">Actual BDT</th><th class="sz-num">Fee BDT</th><th class="sz-num">FX Gain/Loss</th></tr></thead>
+      <tbody>
+        {% for p in payments %}
+        <tr>
+          <td>{{ p.payment_date }}</td>
+          <td><strong>{{ p.invoice_number }}</strong></td>
+          <td>{{ p.client_name }}</td>
+          <td><span class="br-badge accent">{{ p.channel }}</span></td>
+          <td class="sz-num">{{ p.currency_received }} {{ p.amount_received_fx }}</td>
+          <td class="sz-num"><strong>{{ p.actual_bdt_received }}</strong></td>
+          <td class="sz-num">{{ p.gateway_fee_bdt }}</td>
+          <td class="sz-num">
+            <span class="br-badge {% if p.fx_gain_loss_bdt >= 0 %}ok{% else %}bad{% endif %}">{{ p.fx_gain_loss_bdt }} BDT</span>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="sz-empty">No payments recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-trial">
+  <div class="sz-grid-3" style="margin-bottom:14px;">
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Total Debits</div><div class="sz-kpi-num">{{ tb.total_debit }} BDT</div></div>
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Total Credits</div><div class="sz-kpi-num">{{ tb.total_credit }} BDT</div></div>
+    <div class="sz-metric-card"><div class="sz-kpi-lbl">Trial Balance Diff</div><div class="sz-kpi-num" style="color:{% if tb.difference == '0.00' %}var(--br-in){% else %}var(--br-out){% endif %};">{{ tb.difference }} BDT</div></div>
+  </div>
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Code</th><th>Account</th><th>Type</th><th class="sz-num">Debit (BDT)</th><th class="sz-num">Credit (BDT)</th><th>Ledger</th></tr></thead>
+      <tbody>
+        {% for a in tb.accounts %}
+        <tr>
+          <td><code>{{ a.code }}</code></td>
+          <td>{{ a.name }}</td>
+          <td><span class="br-badge">{{ a.account_type }}</span></td>
+          <td class="sz-num">{{ a.total_debit }}</td>
+          <td class="sz-num">{{ a.total_credit }}</td>
+          <td><button class="br-btn" onclick="viewLedger({{ a.id }}, '{{ a.name }}')">View</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div id="ledger-box" class="br-card" style="margin-top:14px;display:none;"></div>
+</div>
+
+<div class="sz-panel" id="tab-journal">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Entry #</th><th>Date</th><th>Ref Type</th><th>Description</th><th class="sz-num">Amount (BDT)</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for j in journal_entries %}
+        <tr>
+          <td><code>{{ j.entry_number }}</code></td>
+          <td>{{ j.entry_date }}</td>
+          <td><span class="br-badge">{{ j.reference_type }}</span></td>
+          <td>{{ j.description }}</td>
+          <td class="sz-num"><strong>{{ j.total_bdt }}</strong></td>
+          <td><span class="br-badge ok">{{ j.status.upper() }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="sz-empty">No journal entries posted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-expenses">
+  <div style="margin-bottom:12px;"><button class="br-btn br-btn-primary" onclick="document.getElementById('exp-modal').classList.add('open')">+ Record Expense</button></div>
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Project</th><th class="sz-num">FX</th><th class="sz-num">BDT</th><th>Receipt</th></tr></thead>
+      <tbody>
+        {% for e in expenses %}
+        <tr>
+          <td>{{ e.expense_date }}</td>
+          <td><span class="br-badge">{{ e.category }}</span></td>
+          <td>{{ e.description }}</td>
+          <td>{{ e.project_title or 'Overhead' }}</td>
+          <td class="sz-num">{{ e.currency }} {{ e.amount }}</td>
+          <td class="sz-num"><strong>{{ e.amount_bdt }}</strong></td>
+          <td>{% if e.receipt_url %}<a href="{{ e.receipt_url }}" target="_blank" rel="noopener" class="br-badge accent" style="text-decoration:none;">Receipt</a>{% else %}—{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="sz-empty">No expenses recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-profit">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Project</th><th>Client</th><th class="sz-num">Revenue (BDT)</th><th class="sz-num">Editor Pay (BDT)</th><th class="sz-num">Direct Exp (BDT)</th><th class="sz-num">Margin (BDT)</th><th class="sz-num">Margin %</th></tr></thead>
+      <tbody>
+        {% for pr in profitability %}
+        {% set margin = pr.revenue_bdt - pr.editor_pay_bdt - pr.direct_exp_bdt %}
+        {% set mpct = ((margin / pr.revenue_bdt) * 100) | round(1) if pr.revenue_bdt > 0 else 0 %}
+        <tr>
+          <td><strong>{{ pr.title }}</strong></td>
+          <td>{{ pr.company_name }}</td>
+          <td class="sz-num">{{ pr.revenue_bdt }}</td>
+          <td class="sz-num">{{ pr.editor_pay_bdt }}</td>
+          <td class="sz-num">{{ pr.direct_exp_bdt }}</td>
+          <td class="sz-num"><strong>{{ margin }}</strong></td>
+          <td class="sz-num"><span class="br-badge {% if mpct >= 40 %}ok{% elif mpct >= 20 %}warn{% else %}bad{% endif %}">{{ mpct }}%</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-fx">
+  <div class="br-card" style="max-width:520px;">
+    <span class="sz-eyebrow" style="margin-bottom:10px;"><span class="sz-eyebrow-dot"></span>Exchange Rates to BDT</span>
+    <form id="fx-form" class="sz-form-grid" style="margin-top:8px;">
+      <div class="sz-field"><label>Currency</label><select class="br-select" name="currency"><option>USD</option><option>EUR</option><option>GBP</option></select></div>
+      <div class="sz-field"><label>Rate to BDT</label><input class="br-input" name="rate_to_bdt" type="number" step="0.0001" value="120.5000" required></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Update Today's FX Rate</button></div>
+    </form>
+    <div style="margin-top:14px;">
+      {% for r in fx_rates %}<div style="padding:8px 0;border-bottom:1px solid var(--border-subtle);font-variant-numeric:tabular-nums;">1 {{ r.currency }} = <strong>{{ r.rate_to_bdt }} BDT</strong> <span style="color:var(--text-muted);font-size:12px;">({{ r.effective_date }})</span></div>{% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Modals -->
+<div class="sz-modal-backdrop" id="inv-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Create Invoice</h3>
+    <form id="inv-form" class="sz-form-grid">
+      <div class="sz-field" style="grid-column:1/-1;"><label>Client</label><select class="br-select" name="client_id">{% for c in clients %}<option value="{{ c.id }}">{{ c.company_name }}</option>{% endfor %}</select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Project (Optional)</label><select class="br-select" name="project_id"><option value="">—</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Milestone</label><select class="br-select" name="milestone_type"><option value="retainer">Retainer</option><option value="deposit">Deposit</option><option value="delivery">Delivery</option><option value="one_off">One-Off</option></select></div>
+      <div class="sz-field"><label>Currency</label><select class="br-select" name="currency"><option>USD</option><option>EUR</option><option>GBP</option><option>BDT</option></select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Line Description</label><input class="br-input" name="description" required value="Monthly Video Production Services"></div>
+      <div class="sz-field"><label>Amount (FX)</label><input class="br-input" name="total_amount" type="number" step="0.01" required value="1500"></div>
+      <div class="sz-field"><label>FX Rate to BDT (optional)</label><input class="br-input" name="fx_rate_to_bdt" type="number" step="0.0001" placeholder="Auto from latest rate"></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="br-btn" onclick="document.getElementById('inv-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Issue Invoice</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="sz-modal-backdrop" id="settle-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Settle Invoice <span id="st-inv-num"></span></h3>
+    <form id="settle-form" class="sz-form-grid">
+      <input type="hidden" id="st-inv-id">
+      <div class="sz-field"><label>Channel</label><select class="br-select" name="channel"><option>Wise</option><option>Payoneer</option><option>Stripe</option><option>Bank</option><option>bKash</option><option>Cash</option></select></div>
+      <div class="sz-field"><label>Amount Received (FX)</label><input class="br-input" id="st-fx" name="amount_received_fx" type="number" step="0.01" required></div>
+      <div class="sz-field"><label>Actual BDT Received</label><input class="br-input" id="st-bdt" name="actual_bdt_received" type="number" step="0.01" required></div>
+      <div class="sz-field"><label>Gateway Fee (BDT)</label><input class="br-input" name="gateway_fee_bdt" type="number" step="0.01" value="0"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Reference</label><input class="br-input" name="reference_code" placeholder="WISE-TXN-..."></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="br-btn" onclick="document.getElementById('settle-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Post Settlement &amp; FX</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="sz-modal-backdrop" id="exp-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Record Expense</h3>
+    <form id="exp-form" class="sz-form-grid">
+      <div class="sz-field"><label>Category</label><input class="br-input" name="category" value="Production Gear" required></div>
+      <div class="sz-field"><label>Currency</label><select class="br-select" name="currency"><option>BDT</option><option>USD</option></select></div>
+      <div class="sz-field"><label>Amount</label><input class="br-input" name="amount" type="number" step="0.01" required></div>
+      <div class="sz-field"><label>Project</label><select class="br-select" name="project_id"><option value="">Overhead</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}</select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><input class="br-input" name="description" required></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Receipt Link</label><input class="br-input" name="receipt_url" type="url" placeholder="https://drive.google.com/..."></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="br-btn" onclick="document.getElementById('exp-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Post Expense</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-tab').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-tab').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+function openSettle(id, num, curr, remFx, rate) {
+  document.getElementById('st-inv-id').value = id;
+  document.getElementById('st-inv-num').textContent = num + ' (' + curr + ')';
+  document.getElementById('st-fx').value = remFx.toFixed(2);
+  document.getElementById('st-bdt').value = (remFx * rate).toFixed(2);
+  document.getElementById('settle-modal').classList.add('open');
+}
+
+document.getElementById('settle-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var id = document.getElementById('st-inv-id').value;
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/accounting/api/invoices/' + id + '/pay', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Settled! FX Gain/Loss: ' + res.j.fx_gain_loss_bdt + ' BDT');
+      location.reload();
+    });
+});
+
+document.getElementById('inv-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
+  window.szFetch('/accounting/api/invoices', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Issued ' + res.j.invoice.invoice_number);
+      location.reload();
+    });
+});
+
+document.getElementById('exp-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
+  window.szFetch('/accounting/api/expenses', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Expense posted');
+      location.reload();
+    });
+});
+
+document.getElementById('fx-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/accounting/api/fx-rates', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (res) { if (res.ok) { window.szToast('FX rate updated'); location.reload(); } });
+});
+
+function requestVoid(id) {
+  var reason = prompt('Mandatory reason to void invoice (requires Dual-Control approval):');
+  if (!reason) return;
+  window.szFetch('/accounting/api/invoices/' + id + '/void-request', {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Void request submitted for approval #' + res.j.approval_id, 'warn');
+    });
+}
+
+function viewLedger(accId, name) {
+  var e = window.szEsc || function (s) { return String(s == null ? '' : s); };
+  window.szFetch('/accounting/api/ledger/' + accId).then(function (r) { return r.json(); }).then(function (d) {
+    var box = document.getElementById('ledger-box');
+    box.style.display = 'block';
+    box.innerHTML = '<h4 style="margin-top:0;">Ledger: ' + e(name) + '</h4>' +
+      (d.lines.length ? '<div class="br-table-wrap"><table class="br-table"><thead><tr><th>Entry</th><th>Date</th><th>Memo</th><th class="sz-num">Debit</th><th class="sz-num">Credit</th></tr></thead><tbody>' +
+      d.lines.map(function (l) { return '<tr><td><code>' + e(l.entry_number) + '</code></td><td>' + e(l.entry_date) + '</td><td>' + e(l.memo) + '</td><td class="sz-num">' + e(l.debit_bdt) + '</td><td class="sz-num">' + e(l.credit_bdt) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<p class="sz-empty">No posted lines.</p>');
+  });
+}
+</script>
+{% endblock %}

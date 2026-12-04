@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Attendance &amp; ZKTeco K40 — {{ app_name }}{% endblock %}
+{% block page_title %}ATTENDANCE &amp; ZKTECO K40{% endblock %}
+{% block page_sub %}ASIA/DHAKA (10:00–19:00) · FRI HOLIDAY · MIDNIGHT-CROSSING SHIFTS{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs" style="margin-bottom:14px;">
+  <button class="sz-tab active" data-tab="register">Daily Attendance Register ({{ days | length }})</button>
+  <button class="sz-tab" data-tab="devices">ZKTeco K40 Devices ({{ devices | length }})</button>
+  <button class="sz-tab" data-tab="corrections">Remote &amp; Corrections ({{ corrections | length }})</button>
+  <button class="sz-tab" data-tab="shifts">Shifts &amp; Holiday Rules</button>
+  <button class="sz-tab" data-tab="overtime">Overtime Summary</button>
+  <a class="br-btn" style="margin-left:auto;" href="/leave-calendar">Leave &amp; Shift Calendar</a>
+  {% if current_user.designation_code in ['owner', 'pm'] %}
+  <button class="br-btn" type="button" onclick="window.szOpenModuleSettings('attendance')">Settings</button>
+  {% endif %}
+</div>
+
+<div class="sz-panel active" id="tab-register">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Date</th><th>Employee</th><th>Shift</th><th>First In (Dhaka)</th><th>Last Out (Dhaka)</th><th class="sz-num">Worked</th><th class="sz-num">Late</th><th class="sz-num">OT</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for d in days %}
+        <tr>
+          <td><strong>{{ d.work_date }}</strong></td>
+          <td>{{ d.full_name }}</td>
+          <td>{{ d.shift_name or 'Default' }}</td>
+          <td class="sz-timer" style="text-align:left;">{{ d.first_in_utc | dhaka }}</td>
+          <td class="sz-timer" style="text-align:left;">{{ d.last_out_utc | dhaka }}</td>
+          <td class="sz-num">{{ (d.worked_minutes // 60) }}h {{ (d.worked_minutes % 60) }}m</td>
+          <td class="sz-num">{{ d.late_minutes }}m</td>
+          <td class="sz-num">{{ d.ot_minutes }}m</td>
+          <td><span class="br-badge {% if d.status == 'present' %}ok{% elif d.status == 'late' %}warn{% elif d.status == 'absent' %}bad{% else %}accent{% endif %}">{{ d.status.upper() }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="sz-empty">No attendance days computed yet. Open ZKTeco K40 Devices tab to run Sync.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-devices">
+  <div class="sz-grid-3" style="margin-bottom:18px;">
+    {% for dev in devices %}
+    <div class="sz-metric-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong style="font-family:var(--font-display);">{{ dev.name }}</strong>
+        <span class="br-badge {% if dev.status == 'online' %}ok{% elif dev.status == 'stale' or dev.status == 'warning' %}warn{% else %}bad{% endif %}">{{ dev.status.upper() }}</span>
+      </div>
+      <div class="sz-timer" style="text-align:left;font-size:12px;color:var(--text-secondary);margin-top:8px;line-height:1.6;">
+        {{ dev.ip_address }}:{{ dev.port }} ({{ dev.transport | upper }}) · TZ: {{ dev.timezone }}<br>
+        Last Sync: {{ dev.last_sync_at | dhaka }}<br>
+        Drift: <strong>{{ dev.clock_drift_seconds }}s</strong> · Records: <strong>{{ dev.last_record_count }}/{{ dev.device_capacity }}</strong>
+      </div>
+      {% if current_user.designation_code in ['owner', 'pm'] %}
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="br-btn br-btn-primary" onclick="runMockSync()">Simulate K40 Punch Sync</button>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if unmapped and current_user.designation_code in ['owner', 'pm', 'accounts'] %}
+  <div class="br-card" style="border-color:var(--br-amber);">
+    <h3 style="margin-top:0;color:var(--br-amber);">Unmapped Device User Queue ({{ unmapped | length }})</h3>
+    {% for u in unmapped %}
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border-subtle);">
+      <span>Device User ID: <strong>{{ u.device_user_id }}</strong> ({{ u.punch_count }} punches)</span>
+      <select class="br-select" id="map-emp-{{ u.device_user_id }}" style="max-width:240px;">
+        {% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}
+      </select>
+      <button class="br-btn br-btn-primary" onclick="mapUser('{{ u.device_user_id }}')">Map &amp; Recompute</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="sz-panel" id="tab-corrections">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <span class="sz-eyebrow" style="margin-bottom:8px;"><span class="sz-eyebrow-dot"></span>Submit Remote / Correction</span>
+      <p style="font-size:12px;color:var(--text-secondary);margin:6px 0 10px;">Submits a Dual-Control manager-approved attendance request.</p>
+      <form id="corr-form" style="display:flex;flex-direction:column;gap:8px;">
+        <select class="br-select" name="correction_type">
+          <option value="remote_checkin">Remote Work Check-In</option>
+          <option value="missing_punch">Missing K40 Punch</option>
+          <option value="time_fix">Time Correction</option>
+        </select>
+        <input class="br-input" name="reason" required placeholder="Reason / work summary">
+        <button class="br-btn br-btn-primary" type="submit">Submit Request</button>
+      </form>
+    </div>
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Recent Requests ({{ corrections | length }})</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Date</th><th>Employee</th><th>Type</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for cr in corrections %}
+            <tr><td>{{ cr.work_date }}</td><td>{{ cr.full_name }}</td><td>{{ cr.correction_type }}</td><td><span class="br-badge accent">{{ cr.status.upper() }}</span></td></tr>
+            {% else %}
+            <tr><td colspan="4" class="sz-empty">No correction requests yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-shifts">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Active Office Shifts</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Shift</th><th>Start → End</th><th>Weekly Holiday</th><th>Default</th></tr></thead>
+          <tbody>
+            {% for s in shifts %}
+            <tr><td><strong>{{ s.name }}</strong></td><td>{{ s.start_time }} → {{ s.end_time }}</td><td>{{ s.weekly_holiday }}</td><td>{{ 'Yes' if s.is_default else 'No' }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Official Holidays</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Date</th><th>Holiday</th></tr></thead>
+          <tbody>
+            {% for h in holidays %}
+            <tr><td><strong>{{ h.holiday_date }}</strong></td><td>{{ h.name }}</td></tr>
+            {% else %}
+            <tr><td colspan="2" class="sz-empty">Fridays configured as weekly holiday.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-overtime">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Date</th><th>Employee</th><th class="sz-num">Worked</th><th class="sz-num">Overtime</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for d in days if d.ot_minutes > 0 %}
+        <tr><td>{{ d.work_date }}</td><td><strong>{{ d.full_name }}</strong></td><td class="sz-num">{{ (d.worked_minutes // 60) }}h {{ (d.worked_minutes % 60) }}m</td><td class="sz-num"><strong style="color:var(--brand-yellow);">{{ d.ot_minutes }}m</strong></td><td><span class="br-badge ok">{{ d.status.upper() }}</span></td></tr>
+        {% else %}
+        <tr><td colspan="5" class="sz-empty">No overtime minutes recorded in current register.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-tab[data-tab]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-tab[data-tab]').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    btn.classList.add('active');
+    var p = document.getElementById('tab-' + btn.dataset.tab);
+    if (p) p.classList.add('active');
+  });
+});
+function runMockSync() {
+  window.szFetch('/attendance/api/mock-sync', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      if (res.ok) {
+        window.szToast('Synced! Inserted: ' + res.inserted + ', Duplicates ignored: ' + res.duplicates);
+        setTimeout(function () { location.reload(); }, 700);
+      }
+    });
+}
+function mapUser(duid) {
+  var empId = document.getElementById('map-emp-' + duid).value;
+  window.szFetch('/attendance/api/map-user', {
+    method: 'POST',
+    body: JSON.stringify({ device_user_id: duid, employee_id: parseInt(empId, 10) })
+  }).then(function (r) { return r.json(); }).then(function (res) {
+    if (res.ok) { window.szToast('Mapped device ID ' + duid); location.reload(); }
+  });
+}
+document.getElementById('corr-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/attendance/api/corrections', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      if (res.ok) { window.szToast('Submitted for approval #' + res.approval_id, 'warn'); e.target.reset(); }
+    });
+});
+</script>
+{% endblock %}

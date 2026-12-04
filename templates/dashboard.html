@@ -1,0 +1,291 @@
+{% extends "base.html" %}
+{% block title %}Command Center — {{ app_name }}{% endblock %}
+{% block page_title %}Command Center{% endblock %}
+{% block page_sub %}StoryZenic Digital · {{ current_user.designation_name }}{% endblock %}
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+{% set wmap = {} %}
+{% for w in layout.widgets %}{% set _ = wmap.update({w.id: w.enabled}) %}{% endfor %}
+
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+  <div>
+    <h1 style="margin:0;font-size:22px;letter-spacing:-0.02em;">Studio Command Center</h1>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+    {% if show_crm %}<a class="br-btn" href="/crm">+ Lead</a>{% endif %}
+    {% if show_prod %}<a class="br-btn" href="/production">+ Deliverable</a>{% endif %}
+    {% if show_finance %}<a class="br-btn" href="/accounting">+ Invoice</a>{% endif %}
+    <a class="br-btn br-btn-primary" href="/calendar?new=1">+ Event</a>
+    <button class="br-btn" type="button" onclick="document.getElementById('cc-custom-modal').classList.add('open')">Customize Layout</button>
+  </div>
+</div>
+
+{% if wmap.get('quick_launcher', True) %}
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+  {% for item in nav_items %}
+    {% if item.route_path in layout.pinned_routes %}
+    <a href="{{ item.route_path }}" class="sz-mark-pill" style="text-decoration:none;">
+      {{ item.module_title }}
+    </a>
+    {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if wmap.get('kpis', True) %}
+<div class="{% if show_finance %}sz-grid-5{% else %}sz-grid-3{% endif %}" style="margin-bottom:18px;">
+  {% if show_finance %}
+  <div class="sz-metric-card">
+    <div class="sz-kpi-lbl">Active Retainer MRR</div>
+    <div class="sz-kpi-num" style="color:var(--brand-yellow);">{{ "{:,.0f}".format(kpis.mrr_bdt) }} BDT</div>
+    <div class="sz-kpi-sub">≈ ${{ "{:,.0f}".format(kpis.mrr_usd) }} USD monthly</div>
+  </div>
+  {% endif %}
+  <div class="sz-metric-card">
+    <div class="sz-kpi-lbl">Active Deliverables</div>
+    <div class="sz-kpi-num">{{ kpis.active_deliverables }}</div>
+    <div class="sz-kpi-sub">Utilization: {{ kpis.utilization_pct }}%</div>
+  </div>
+  <div class="sz-metric-card">
+    <div class="sz-kpi-lbl">SLA At-Risk / Overdue</div>
+    <div class="sz-kpi-num" style="color:{% if kpis.at_risk_deliverables > 0 %}var(--br-out){% else %}var(--br-in){% endif %};">
+      {{ kpis.at_risk_deliverables }}
+    </div>
+    <div class="sz-kpi-sub">Active SLA monitor</div>
+  </div>
+  <div class="sz-metric-card">
+    <div class="sz-kpi-lbl">Open Pipeline Leads</div>
+    <div class="sz-kpi-num">{{ kpis.active_leads }}</div>
+    <div class="sz-kpi-sub">Pending dual-control: {{ kpis.pending_approvals }}</div>
+  </div>
+  {% if show_finance %}
+  <div class="sz-metric-card">
+    <div class="sz-kpi-lbl">Overdue AR Aging</div>
+    <div class="sz-kpi-num" style="color:{% if kpis.overdue_inv_count > 0 %}var(--br-out){% else %}var(--br-in){% endif %};">
+      {{ "{:,.0f}".format(kpis.overdue_ar_bdt) }} BDT
+    </div>
+    <div class="sz-kpi-sub">{{ kpis.overdue_inv_count }} overdue invoice(s)</div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if wmap.get('charts', True) %}
+<div class="sz-grid-2" style="margin-bottom:18px;">
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;font-size:15px;">Production Stage Distribution</h2>
+      <a href="/production" style="font-size:12px;color:var(--brand-yellow);text-decoration:none;">Open Board →</a>
+    </div>
+    <div style="position:relative;height:230px;"><canvas id="cc-stage-chart"></canvas></div>
+  </div>
+  {% if show_finance %}
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;font-size:15px;">Client Invoiced Revenue (BDT)</h2>
+      <a href="/bi" style="font-size:12px;color:var(--brand-yellow);text-decoration:none;">Executive BI →</a>
+    </div>
+    <div style="position:relative;height:230px;"><canvas id="cc-rev-chart"></canvas></div>
+  </div>
+  {% else %}
+  <div class="br-card">
+    <h2 style="margin:0 0 10px;font-size:15px;">Today's Attendance Pulse</h2>
+    <div class="sz-grid-2" style="gap:10px;">
+      <div class="br-card" style="background:var(--bg-canvas);padding:12px;"><div class="sz-kpi-lbl">Present</div><div style="font-size:22px;font-weight:700;color:var(--br-in);">{{ att_today.present }}</div></div>
+      <div class="br-card" style="background:var(--bg-canvas);padding:12px;"><div class="sz-kpi-lbl">Late</div><div style="font-size:22px;font-weight:700;color:var(--br-amber);">{{ att_today.late }}</div></div>
+      <div class="br-card" style="background:var(--bg-canvas);padding:12px;"><div class="sz-kpi-lbl">Remote</div><div style="font-size:22px;font-weight:700;">{{ att_today.remote }}</div></div>
+      <div class="br-card" style="background:var(--bg-canvas);padding:12px;"><div class="sz-kpi-lbl">Absent</div><div style="font-size:22px;font-weight:700;color:var(--br-out);">{{ att_today.absent }}</div></div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if wmap.get('activities_feed', True) %}
+<div class="sz-grid-2" style="margin-bottom:18px;">
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;font-size:15px;">My Scheduled Activities ({{ my_activities | length }})</h2>
+    </div>
+    {% for a in my_activities %}
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-subtle);gap:10px;">
+      <div>
+        <span class="br-badge accent">{{ a.activity_type }}</span>
+        <strong style="font-size:13px;margin-left:6px;">{{ a.summary }}</strong>
+        <div style="font-size:11.5px;color:var(--text-muted);">{{ a.entity_type }} #{{ a.entity_id }} · Due {{ a.due_date }}</div>
+      </div>
+      <button class="br-btn br-btn-success" style="height:28px;font-size:11.5px;" onclick="doneAct({{ a.id }})">Done</button>
+    </div>
+    {% else %}
+    <div class="sz-empty" style="padding:20px;">All caught up on scheduled activities.</div>
+    {% endfor %}
+  </div>
+
+  <div class="br-card">
+    <h2 style="margin:0 0 10px;font-size:15px;">Recent Studio Chatter</h2>
+    {% for m in chatter_feed %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--border-subtle);">
+      <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-muted);">
+        <strong>{{ m.author_name or 'System' }}</strong>
+        <span>{{ m.entity_type }} #{{ m.entity_id }}</span>
+      </div>
+      <div style="font-size:12.5px;margin-top:2px;">{{ m.body }}</div>
+    </div>
+    {% else %}
+    <div class="sz-empty" style="padding:20px;">No chatter notes logged yet.</div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if wmap.get('ops_queues', True) %}
+<div class="sz-grid-3" style="margin-bottom:18px;">
+  <div class="br-card">
+    <h2 style="margin:0 0 10px;font-size:15px;">Pending Approvals ({{ kpis.pending_approvals }})</h2>
+    {% for a in pending_approvals %}
+    <div style="padding:6px 0;border-bottom:1px solid var(--border-subtle);font-size:12.5px;display:flex;justify-content:space-between;">
+      <span><strong>{{ a.action_type }}</strong> · {{ a.creator_name }}</span>
+      <a href="/admin#approvals" style="color:var(--brand-yellow);text-decoration:none;">Review →</a>
+    </div>
+    {% else %}
+    <div class="sz-empty" style="padding:16px;">No pending approvals.</div>
+    {% endfor %}
+  </div>
+
+  <div class="br-card">
+    <h2 style="margin:0 0 10px;font-size:15px;">Today's Attendance</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px;">
+      <span class="br-badge ok">Present: {{ att_today.present }}</span>
+      <span class="br-badge warn">Late: {{ att_today.late }}</span>
+      <span class="br-badge accent">Remote: {{ att_today.remote }}</span>
+      <span class="br-badge bad">Absent: {{ att_today.absent }}</span>
+    </div>
+    <div style="margin-top:12px;"><a class="br-btn" href="/attendance">Open Attendance &amp; K40</a></div>
+  </div>
+
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;font-size:15px;">Upcoming Studio Schedule</h2>
+      <a href="/calendar" style="font-size:12px;color:var(--brand-yellow);text-decoration:none;">Calendar →</a>
+    </div>
+    {% for ev in upcoming_events %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div>
+        <strong style="font-size:12.5px;">{{ ev.title }}</strong>
+        <div style="font-size:11px;color:var(--text-muted);">{{ ev.start_at | dhaka }}</div>
+      </div>
+      <span class="br-badge accent">{{ ev.category.replace('_', ' ') }}</span>
+    </div>
+    {% else %}
+    <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">No upcoming studio events scheduled.</div>
+    {% endfor %}
+    {% if current_user.designation_code in ['owner', 'pm', 'accounts'] %}
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"><a class="br-btn" href="/calendar">Master Calendar</a>{% if current_user.designation_code == 'owner' %}<a class="br-btn" href="/settings">Settings Hub</a>{% endif %}</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="sz-grid-3">
+  {% for item in nav_items %}
+  {% set cnt = module_counts.get(item.module_key) %}
+  <a href="{{ item.route_path }}" class="br-card" style="text-decoration:none;color:inherit;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+    <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+      <span class="sz-icon-badge" data-sz-icon="{{ item.icon_key or 'grid' }}" aria-hidden="true"></span>
+      <div style="min-width:0;">
+        <div style="font-size:11px;color:var(--text-muted);font-weight:600;margin-bottom:2px;">{{ item.module_group }}</div>
+        <strong style="font-size:15px;font-family:var(--font-display);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ item.module_title }}</strong>
+      </div>
+    </div>
+    {% if cnt is not none %}
+    <span class="br-badge accent" title="Live active items">{{ cnt }}</span>
+    {% endif %}
+  </a>
+  {% endfor %}
+</div>
+
+<div class="sz-modal-backdrop" id="cc-custom-modal">
+  <div class="sz-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="margin:0;">Customize Command Center</h3>
+      <button class="br-btn" type="button" onclick="document.getElementById('cc-custom-modal').classList.remove('open')">Close</button>
+    </div>
+    <div id="cc-widget-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+      {% for w in layout.widgets %}
+      <div class="br-card" style="padding:10px;display:flex;justify-content:space-between;align-items:center;" data-wid="{{ w.id }}" data-wlabel="{{ w.label }}">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+          <input type="checkbox" class="cc-wtog" {{ 'checked' if w.enabled }}> {{ w.label }}
+        </label>
+        <div style="display:flex;gap:4px;">
+          <button class="br-btn" style="height:26px;padding:0 8px;" type="button" onclick="moveWidget(this, -1)">▲</button>
+          <button class="br-btn" style="height:26px;padding:0 8px;" type="button" onclick="moveWidget(this, 1)">▼</button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <button class="br-btn br-btn-primary" type="button" onclick="saveLayout()">Save Layout</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function doneAct(id) {
+  window.szFetch('/api/activities/' + id + '/done', { method: 'POST', body: '{}' })
+    .then(function () { window.szToast('Activity marked done'); location.reload(); });
+}
+function moveWidget(btn, dir) {
+  var row = btn.closest('[data-wid]');
+  var parent = row.parentNode;
+  if (dir < 0 && row.previousElementSibling) parent.insertBefore(row, row.previousElementSibling);
+  else if (dir > 0 && row.nextElementSibling) parent.insertBefore(row.nextElementSibling, row);
+}
+function saveLayout() {
+  var widgets = Array.from(document.querySelectorAll('#cc-widget-list [data-wid]')).map(function (el) {
+    return { id: el.dataset.wid, label: el.dataset.wlabel, enabled: el.querySelector('.cc-wtog').checked };
+  });
+  window.szFetch('/api/dashboard/layout', { method: 'POST', body: JSON.stringify({ widgets: widgets }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (d.ok) { window.szToast('Layout saved'); location.reload(); } });
+}
+
+(function () {
+  if (typeof Chart === 'undefined') return;
+  var stageMap = {{ stage_map | tojson }};
+  var revSeries = {{ rev_series | tojson }};
+  var c1 = null, c2 = null;
+
+  function drawCharts() {
+    var cs = getComputedStyle(document.documentElement);
+    var txt = cs.getPropertyValue('--text-secondary').trim() || '#a8b1bf';
+    var grd = cs.getPropertyValue('--border-subtle').trim() || 'rgba(255,255,255,0.08)';
+    var yel = cs.getPropertyValue('--brand-yellow').trim() || '#fff33e';
+
+    var sEl = document.getElementById('cc-stage-chart');
+    if (sEl) {
+      if (c1) c1.destroy();
+      var labels = ['footage_received', 'rough_cut', 'sound_color', 'internal_qc', 'client_review', 'revisions', 'final_delivery'];
+      c1 = new Chart(sEl, {
+        type: 'bar',
+        data: { labels: labels.map(function (s) { return s.replace('_', ' '); }), datasets: [{ label: 'Deliverables', data: labels.map(function (k) { return stageMap[k] || 0; }), backgroundColor: yel, borderRadius: 6 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: txt }, grid: { color: grd } }, y: { beginAtZero: true, ticks: { color: txt, precision: 0 }, grid: { color: grd } } } }
+      });
+    }
+    var rEl = document.getElementById('cc-rev-chart');
+    if (rEl) {
+      if (c2) c2.destroy();
+      c2 = new Chart(rEl, {
+        type: 'bar',
+        data: { labels: revSeries.map(function (x) { return x.company_name; }), datasets: [{ label: 'BDT', data: revSeries.map(function (x) { return Number(x.total_bdt); }), backgroundColor: yel, borderRadius: 6 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: txt }, grid: { color: grd } }, y: { beginAtZero: true, ticks: { color: txt }, grid: { color: grd } } } }
+      });
+    }
+  }
+  drawCharts();
+  window.addEventListener('sz:theme-change', drawCharts);
+})();
+</script>
+{% endblock %}

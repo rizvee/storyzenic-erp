@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Immutable Audit Log — {{ app_name }}{% endblock %}
+{% block page_title %}IMMUTABLE AUDIT LOG{% endblock %}
+{% block page_sub %}APPEND-ONLY SECURITY TRAIL{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>PostgreSQL Trigger-Protected Ledger</span>
+  <span style="font-size:12px;color:var(--text-muted);">Latest 200 events rendered in Asia/Dhaka</span>
+</div>
+<div class="br-table-wrap">
+  <table class="br-table">
+    <thead>
+      <tr><th>ID</th><th>Time (Asia/Dhaka)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th><th>Source</th></tr>
+    </thead>
+    <tbody>
+      {% for row in logs %}
+      <tr>
+        <td>#{{ row.id }}</td>
+        <td class="sz-timer" style="text-align:left;white-space:nowrap;">{{ row.created_at | dhaka }}</td>
+        <td>{{ row.actor_email }}</td>
+        <td><span class="br-badge accent">{{ row.action }}</span></td>
+        <td>{{ row.entity_type }} #{{ row.entity_id }}</td>
+        <td style="max-width:360px;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;color:var(--text-secondary);">{{ row.new_data | tojson if row.new_data else '—' }}</td>
+        <td><span class="br-badge">{{ row.source }}</span></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="sz-empty">No audit entries yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

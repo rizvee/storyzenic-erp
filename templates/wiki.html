@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Internal Wiki &amp; SOPs — {{ app_name }}{% endblock %}
+{% block page_title %}INTERNAL WIKI &amp; SOP HUB{% endblock %}
+{% block page_sub %}RENDERED PLAYBOOKS · EN/BN SWITCHER · LIVE MARKDOWN PREVIEW{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs sz-no-print" style="margin-bottom:12px;">
+  <a class="sz-tab {{ 'active' if lang_filter == 'all' and not compare else '' }}" style="text-decoration:none;" href="/wiki?lang=all">All SOPs &amp; Playbooks</a>
+  <a class="sz-tab {{ 'active' if lang_filter == 'en' else '' }}" style="text-decoration:none;" href="/wiki?lang=en">EN SOPs</a>
+  <a class="sz-tab {{ 'active' if lang_filter == 'bn' else '' }}" style="text-decoration:none;" href="/wiki?lang=bn">BN SOPs</a>
+  {% if paired_page %}
+  <a class="sz-tab {{ 'active' if compare else '' }}" style="text-decoration:none;" href="/wiki?page={{ active_page.slug }}&lang={{ lang_filter }}&compare=1">Side-by-Side EN/BN</a>
+  {% endif %}
+</div>
+<div class="br-card sz-no-print" style="margin-bottom:16px;">
+  <form method="GET" action="/wiki" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+    <input class="br-input" name="q" aria-label="Search SOPs and playbooks" value="{{ search_q }}" placeholder="Search SOPs and studio playbooks..." style="max-width:320px;">
+    <select class="br-input" name="lang" aria-label="Filter language" style="width:auto;">
+      <option value="all" {{ 'selected' if lang_filter == 'all' }}>All Languages</option>
+      <option value="en" {{ 'selected' if lang_filter == 'en' }}>English (EN)</option>
+      <option value="bn" {{ 'selected' if lang_filter == 'bn' }}>Bangla (BN)</option>
+    </select>
+    <button class="br-btn br-btn-primary" type="submit">Filter</button>
+    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+      {% if paired_page %}
+      <a class="br-btn" href="/wiki?page={{ paired_page.slug }}&lang={{ lang_filter }}&q={{ search_q }}">Switch to {{ paired_page.lang | upper }}</a>
+      <a class="br-btn {{ 'br-btn-primary' if compare else '' }}" href="/wiki?page={{ active_page.slug }}&lang={{ lang_filter }}&q={{ search_q }}&compare={{ '0' if compare else '1' }}">
+        {{ 'Single View' if compare else 'Compare EN/BN' }}
+      </a>
+      {% endif %}
+      {% if active_page %}
+      <button class="br-btn" type="button" onclick="window.print()">Print SOP</button>
+      {% endif %}
+      <button class="br-btn br-btn-primary" type="button" onclick="document.getElementById('wiki-modal').classList.add('open')">+ Edit / New Page</button>
+    </div>
+  </form>
+</div>
+
+<div style="display:grid;grid-template-columns:minmax(250px,280px) minmax(0,1fr){% if rendered.toc and not compare %} minmax(200px,240px){% endif %};gap:16px;align-items:start;">
+  <div class="br-card sz-no-print" style="position:sticky;top:76px;max-height:calc(100vh - 104px);overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;font-size:14px;">SOPs &amp; Playbooks</h2>
+      <span class="br-badge">{{ pages | length }}</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:5px;">
+      {% for p in pages %}
+      <a href="/wiki?page={{ p.slug }}&lang={{ lang_filter }}&q={{ search_q }}"
+         class="br-nav-item {{ 'current' if active_page and active_page.slug == p.slug }}" style="justify-content:space-between;">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ p.title }}</span>
+        <span class="br-badge accent">{{ p.lang | upper }}</span>
+      </a>
+      {% else %}
+      <div class="sz-empty">No matching wiki pages.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:{% if compare and paired_rendered %}repeat(2, minmax(0,1fr)){% else %}1fr{% endif %};gap:16px;">
+    <article class="br-card" style="min-width:0;">
+      {% if active_page %}
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border-subtle);">
+        <div>
+          <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>{{ active_page.category }} · v{{ active_page.version }} · {{ active_page.lang | upper }} · ~{{ rendered.read_minutes }} min read</span>
+          <h2 style="margin:6px 0 0;font-size:21px;">{{ active_page.title }}</h2>
+        </div>
+        <span class="br-badge">{{ active_page.source_file or 'ERP Wiki' }}</span>
+      </div>
+      <div class="sz-md" id="wiki-rendered-body">{{ rendered.html }}</div>
+      {% else %}
+      <div class="sz-empty">Select a wiki page from the left sidebar.</div>
+      {% endif %}
+    </article>
+
+    {% if compare and paired_page and paired_rendered %}
+    <article class="br-card" style="min-width:0;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border-subtle);">
+        <div>
+          <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>{{ paired_page.category }} · v{{ paired_page.version }} · {{ paired_page.lang | upper }}</span>
+          <h2 style="margin:6px 0 0;font-size:21px;">{{ paired_page.title }}</h2>
+        </div>
+        <span class="br-badge ok">Paired Translation</span>
+      </div>
+      <div class="sz-md">{{ paired_rendered.html }}</div>
+    </article>
+    {% endif %}
+  </div>
+
+  {% if rendered.toc and not compare %}
+  <aside class="br-card sz-no-print" style="position:sticky;top:76px;max-height:calc(100vh - 104px);overflow-y:auto;">
+    <h2 style="margin:0 0 10px;font-size:13.5px;">On This Page</h2>
+    <nav aria-label="SOP table of contents" style="display:flex;flex-direction:column;gap:2px;">
+      {% for item in rendered.toc %}
+      <a href="#{{ item.id }}" class="sz-toc-link lvl-{{ item.level }}">{{ item.text }}</a>
+      {% endfor %}
+    </nav>
+  </aside>
+  {% endif %}
+</div>
+
+<div class="sz-modal-backdrop" id="wiki-modal">
+  <div class="sz-modal" style="width:min(780px,100%);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+      <h3 style="margin:0;">Save Wiki / SOP Page</h3>
+      <div style="display:flex;gap:8px;">
+        <button class="br-btn br-btn-primary" type="button" id="wiki-tab-write" onclick="toggleWikiPreview(false)">Write</button>
+        <button class="br-btn" type="button" id="wiki-tab-prev" onclick="toggleWikiPreview(true)">Live Preview</button>
+        <button class="br-btn" type="button" onclick="document.getElementById('wiki-modal').classList.remove('open')">Close</button>
+      </div>
+    </div>
+    <form id="wiki-form" class="sz-form-grid">
+      <div class="sz-field"><label>Title</label><input class="br-input" name="title" required value="{{ active_page.title if active_page else '' }}"></div>
+      <div class="sz-field"><label>Slug</label><input class="br-input" name="slug" required value="{{ active_page.slug if active_page else '' }}"></div>
+      <div class="sz-field"><label>Category</label><input class="br-input" name="category" value="{{ active_page.category if active_page else 'Playbook' }}"></div>
+      <div class="sz-field"><label>Language</label>
+        <select class="br-input" name="lang">
+          <option value="en" {{ 'selected' if active_page and active_page.lang == 'en' }}>EN</option>
+          <option value="bn" {{ 'selected' if active_page and active_page.lang == 'bn' }}>BN</option>
+          <option value="bilingual" {{ 'selected' if active_page and active_page.lang == 'bilingual' }}>Bilingual</option>
+        </select>
+      </div>
+      <div class="sz-field" id="wiki-write-pane" style="grid-column:1/-1;"><label>Markdown Content</label><textarea class="br-input" id="wiki-md-input" name="content_md" rows="11" required>{{ active_page.content_md if active_page else '' }}</textarea></div>
+      <div id="wiki-prev-pane" class="sz-md" style="display:none;grid-column:1/-1;max-height:360px;overflow-y:auto;padding:16px;border-radius:12px;background:var(--bg-canvas);border:1px solid var(--border-subtle);"></div>
+      <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;"><button class="br-btn br-btn-primary" type="submit">Publish Revision</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function toggleWikiPreview(showPrev) {
+  var wp = document.getElementById('wiki-write-pane');
+  var pp = document.getElementById('wiki-prev-pane');
+  var bw = document.getElementById('wiki-tab-write');
+  var bp = document.getElementById('wiki-tab-prev');
+  if (!showPrev) {
+    wp.style.display = 'block';
+    pp.style.display = 'none';
+    bw.classList.add('br-btn-primary');
+    bp.classList.remove('br-btn-primary');
+    return;
+  }
+  bw.classList.remove('br-btn-primary');
+  bp.classList.add('br-btn-primary');
+  wp.style.display = 'none';
+  pp.style.display = 'block';
+  pp.innerHTML = '<div class="sz-empty">Rendering preview...</div>';
+  window.szFetch('/wiki/api/preview', {
+    method: 'POST',
+    body: JSON.stringify({ content_md: document.getElementById('wiki-md-input').value })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    pp.innerHTML = d.html || '';
+  });
+}
+
+document.getElementById('wiki-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/wiki/api/pages', {
+    method: 'POST',
+    body: JSON.stringify({ title: f.title.value, slug: f.slug.value, category: f.category.value, lang: f.lang.value, content_md: f.content_md.value })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) { window.szToast('Wiki revision v' + d.page.version + ' published'); location.href = '/wiki?page=' + encodeURIComponent(d.page.slug); }
+    else window.szToast(d.error || 'Error', 'error');
+  });
+};
+</script>
+{% endblock %}

@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-storyzenic_erp}
+      POSTGRES_USER: ${POSTGRES_USER:-storyzenic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-storyzenic_dev_pass}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-storyzenic} -d ${POSTGRES_DB:-storyzenic_erp}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-storyzenic}:${POSTGRES_PASSWORD:-storyzenic_dev_pass}@postgres:5432/${POSTGRES_DB:-storyzenic_erp}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5050}
+    ports:
+      - "5050:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: ["sh", "-c", "python migrate.py && python seed.py && gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --reload wsgi:app"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5000/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-storyzenic}:${POSTGRES_PASSWORD:-storyzenic_dev_pass}@postgres:5432/${POSTGRES_DB:-storyzenic_erp}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: ["python", "worker.py"]
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

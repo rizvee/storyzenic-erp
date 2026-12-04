@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Client Helpdesk — {{ app_name }}{% endblock %}
+{% block page_title %}CLIENT HELPDESK{% endblock %}
+{% block page_sub %}ODOO-PATTERN SUPPORT TICKETS · SLA PRIORITY · CLIENT THREADS{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-grid-2" style="grid-template-columns: 1fr 1.6fr;">
+  <div class="br-card">
+    <span class="sz-eyebrow" style="margin-bottom:10px;"><span class="sz-eyebrow-dot"></span>Open Ticket</span>
+    <form id="ticket-form" class="sz-form-grid">
+      <div class="sz-field" style="grid-column:1/-1;">
+        <label>Client</label>
+        <select class="br-input" name="client_id" required>
+          {% for c in clients %}<option value="{{ c.id }}">{{ c.company_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sz-field">
+        <label>Priority</label>
+        <select class="br-input" name="priority"><option value="normal">Normal (24h SLA)</option><option value="high">High (12h SLA)</option><option value="urgent">Urgent (4h SLA)</option><option value="low">Low (48h SLA)</option></select>
+      </div>
+      <div class="sz-field">
+        <label>Deliverable (Optional)</label>
+        <select class="br-input" name="deliverable_id"><option value="">None</option>{% for d in deliverables %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}</select>
+      </div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Subject</label><input class="br-input" name="subject" required placeholder="Audio sync check on v2 export"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><textarea class="br-input" name="description" rows="3" required></textarea></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Create Support Ticket</button></div>
+    </form>
+  </div>
+
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+      <div class="sz-tabs" style="margin-bottom:0;border-bottom:0;padding-bottom:0;">
+        <button class="sz-tab active" type="button" onclick="filterTickets('all', this)">All ({{ tickets | length }})</button>
+        <button class="sz-tab" type="button" onclick="filterTickets('open', this)">Open Tickets</button>
+        <button class="sz-tab" type="button" onclick="filterTickets('breach', this)">SLA Watch / Urgent</button>
+        <button class="sz-tab" type="button" onclick="filterTickets('resolved', this)">Resolved / Closed</button>
+      </div>
+      <button class="br-btn" type="button" onclick="window.szOpenModuleSettings('helpdesk', 'ticket')">SLA Settings</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;" id="tickets-list">
+      {% for t in tickets %}
+      <div class="br-card tk-item" data-status="{{ t.status }}" data-prio="{{ t.priority }}" style="background:var(--bg-canvas);padding:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <code>{{ t.ticket_code }}</code> · <strong>{{ t.subject }}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">{{ t.client_name }}{% if t.deliverable_title %} · Deliverable: {{ t.deliverable_title }}{% endif %}</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="br-badge {{ 'danger' if t.priority in ('urgent','high') else 'accent' }}">{{ t.priority }}</span>
+            <select class="br-input" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="setStatus({{ t.id }}, this.value)">
+              {% for st in ['open','in_progress','waiting_client','resolved','closed'] %}
+              <option value="{{ st }}" {{ 'selected' if t.status == st }}>{{ st }}</option>
+              {% endfor %}
+            </select>
+            <button class="br-btn" style="padding:4px 8px;font-size:11px;" onclick="window.szOpenChatter('support_ticket', {{ t.id }}, '{{ t.ticket_code }}')">Chatter</button>
+          </div>
+        </div>
+        <p style="font-size:13px;color:var(--text-secondary);margin:8px 0;">{{ t.description }}</p>
+        {% for rp in replies_by_ticket.get(t.id, []) %}
+        <div style="font-size:12px;padding:6px 10px;border-left:2px solid {{ 'var(--warn)' if rp.is_internal else 'var(--brand-yellow)' }};margin:6px 0;background:var(--bg-surface);">
+          <strong>{{ rp.author_label }}</strong> {% if rp.is_internal %}<span class="br-badge warn">Internal</span>{% endif %}: {{ rp.body }}
+        </div>
+        {% endfor %}
+        <form onsubmit="return replyTicket(event, {{ t.id }})" style="display:flex;gap:6px;margin-top:8px;">
+          <input class="br-input" name="body" required placeholder="Write reply...">
+          <label style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;"><input type="checkbox" name="is_internal"> Internal</label>
+          <button class="br-btn" type="submit">Send</button>
+        </form>
+      </div>
+      {% else %}
+      <div class="sz-empty">No helpdesk tickets yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById('ticket-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/helpdesk/api/tickets', {
+    method: 'POST',
+    body: JSON.stringify({
+      client_id: Number(f.client_id.value),
+      priority: f.priority.value,
+      deliverable_id: f.deliverable_id.value ? Number(f.deliverable_id.value) : null,
+      subject: f.subject.value,
+      description: f.description.value
+    })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) { window.szToast('Ticket opened'); location.reload(); }
+    else window.szToast(d.error || 'Error', 'error');
+  });
+};
+function setStatus(id, st) {
+  window.szFetch('/helpdesk/api/tickets/' + id + '/status', { method: 'POST', body: JSON.stringify({ status: st }) })
+    .then(function () { window.szToast('Status updated'); });
+}
+function replyTicket(e, id) {
+  e.preventDefault();
+  var f = e.target;
+  window.szFetch('/helpdesk/api/tickets/' + id + '/reply', {
+    method: 'POST',
+    body: JSON.stringify({ body: f.body.value, is_internal: f.is_internal.checked })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) location.reload(); else window.szToast(d.error || 'Failed', 'error');
+  });
+  return false;
+}
+function filterTickets(mode, btn) {
+  document.querySelectorAll('.sz-tab').forEach(function (b) { b.classList.remove('active'); });
+  if (btn) btn.classList.add('active');
+  document.querySelectorAll('.tk-item').forEach(function (el) {
+    var st = el.dataset.status, pr = el.dataset.prio;
+    var show = true;
+    if (mode === 'open') show = (st === 'open' || st === 'in_progress' || st === 'waiting_client');
+    else if (mode === 'breach') show = (pr === 'urgent' || pr === 'high') && st !== 'closed' && st !== 'resolved';
+    else if (mode === 'resolved') show = (st === 'resolved' || st === 'closed');
+    el.style.display = show ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

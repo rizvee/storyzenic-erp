@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Access Denied — {{ app_name }}{% endblock %}
+{% block page_title %}403 · ACCESS DENIED{% endblock %}
+{% block back_url %}/{% endblock %}
+{% block content %}
+<div class="br-card" style="max-width:520px;margin:40px auto;text-align:center;">
+  <h2 style="margin-top:0;color:var(--br-out);">Forbidden</h2>
+  <p style="color:var(--br-text-dim);">{{ message or 'Your designation does not have permission to access this resource.' }}</p>
+  <a href="/" class="br-btn br-btn-primary">Return to Command Center</a>
+</div>
+{% endblock %}

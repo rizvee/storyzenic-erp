@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+{% block title %}Executive BI — {{ app_name }}{% endblock %}
+{% block page_title %}EXECUTIVE BI &amp; ANALYTICS{% endblock %}
+{% block page_sub %}PROFITABILITY · BURN RATE · 90D FORECAST · EDITOR EFFICIENCY · FX TREND{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div class="br-card" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+  <div>
+    <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Studio Performance Intelligence</span>
+    <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Reporting in <strong>{{ currency }}</strong> (1 USD = {{ analytics.usd_rate }} BDT) · Over-servicing alert threshold: {{ analytics.burn_threshold | int }}%</div>
+  </div>
+  <form method="GET" action="/bi" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <select class="br-select" name="range" aria-label="Date range" style="width:auto;" onchange="this.form.submit()">
+      <option value="7d" {{ 'selected' if date_range == '7d' }}>Last 7 Days</option>
+      <option value="30d" {{ 'selected' if date_range == '30d' }}>Last 30 Days</option>
+      <option value="90d" {{ 'selected' if date_range == '90d' }}>Last 90 Days</option>
+      <option value="ytd" {{ 'selected' if date_range == 'ytd' }}>Year to Date</option>
+      <option value="all" {{ 'selected' if date_range == 'all' }}>All Time</option>
+    </select>
+    <select class="br-select" name="currency" aria-label="Reporting currency" style="width:auto;" onchange="this.form.submit()">
+      <option value="BDT" {{ 'selected' if currency == 'BDT' }}>BDT (Functional)</option>
+      <option value="USD" {{ 'selected' if currency == 'USD' }}>USD (Reporting)</option>
+    </select>
+    <a class="br-btn br-btn-primary" href="/bi/export.csv?range={{ date_range }}&currency={{ currency }}">Export CSV</a>
+  </form>
+</div>
+
+{% if analytics.over_servicing_alerts %}
+<div class="br-card" style="margin-bottom:18px;border-color:var(--br-out);background:rgba(248,113,113,0.08);">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <strong style="color:var(--br-out);">Over-Servicing Burn Alert ({{ analytics.over_servicing_alerts | length }} Retainer{{ 's' if analytics.over_servicing_alerts | length > 1 else '' }} &ge; {{ analytics.burn_threshold | int }}% Sold Hours)</strong>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      {% for oa in analytics.over_servicing_alerts %}
+      <span class="br-badge bad">{{ oa.company_name }} · {{ oa.burn_pct }}% ({{ oa.consumed_hours }}h/{{ oa.sold_hours }}h)</span>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="sz-grid-4" style="margin-bottom:20px;">
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Active Retainer MRR</div><div class="sz-kpi-num" style="color:var(--brand-yellow);">{{ "{:,.0f}".format(kpis.mrr_display) }} {{ currency }}</div><div class="sz-kpi-sub">Monthly recurring run-rate</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Earned Revenue ({{ date_range | upper }})</div><div class="sz-kpi-num">{{ "{:,.0f}".format(kpis.rev_display) }} {{ currency }}</div><div class="sz-kpi-sub">Booked: {{ "{:,.0f}".format(kpis.bookings_display) }} {{ currency }}</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Cash Collected</div><div class="sz-kpi-num" style="color:var(--br-in);">{{ "{:,.0f}".format(kpis.cash_display) }} {{ currency }}</div><div class="sz-kpi-sub">Open AR: {{ "{:,.0f}".format(kpis.open_ar_display) }} {{ currency }}</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Payroll-to-Revenue %</div><div class="sz-kpi-num">{{ kpis.pay_pct_of_rev }}%</div><div class="sz-kpi-sub">Studio labor ratio</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">On-Time Delivery Rate</div><div class="sz-kpi-num" style="color:var(--br-in);">{{ kpis.on_time_rate }}%</div><div class="sz-kpi-sub">Excludes client-wait pause</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Internal TAT vs Client Wait</div><div class="sz-kpi-num">{{ kpis.avg_tat_hours }}h</div><div class="sz-kpi-sub">Avg client wait: {{ kpis.avg_client_wait_hours }}h</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Avg Revision Rounds</div><div class="sz-kpi-num">{{ kpis.avg_revisions }}</div><div class="sz-kpi-sub">Per deliverable</div></div>
+  <div class="sz-metric-card"><div class="sz-kpi-lbl">Attendance / Punctuality</div><div class="sz-kpi-num" style="color:var(--br-in);">{{ kpis.att_rate }}%</div><div class="sz-kpi-sub">{{ kpis.punctuality_rate }}% on-time · {{ kpis.total_ot_hours }}h OT</div></div>
+</div>
+
+<div class="sz-grid-2" style="margin-bottom:18px;">
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="margin:0;font-size:15px;">Client Revenue vs. Gross Margin ({{ currency }})</h3>
+      <span class="br-badge accent">Profitability</span>
+    </div>
+    <div style="position:relative;height:250px;"><canvas id="revChart"></canvas></div>
+  </div>
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="margin:0;font-size:15px;">Bookings vs. Earned vs. Cash (+90d Forecast)</h3>
+      <span class="br-badge ok">90D Projection</span>
+    </div>
+    <div style="position:relative;height:250px;"><canvas id="forecastChart"></canvas></div>
+  </div>
+</div>
+
+<div class="sz-grid-3" style="margin-bottom:20px;">
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 style="margin:0;font-size:14.5px;">Receivables Aging ({{ currency }})</h3>
+      <span class="br-badge warn">AR</span>
+    </div>
+    <div style="position:relative;height:210px;"><canvas id="agingChart"></canvas></div>
+  </div>
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 style="margin:0;font-size:14.5px;">Retainer Sold vs. Consumed Hours</h3>
+      <span class="br-badge accent">Burn Rate</span>
+    </div>
+    <div style="position:relative;height:210px;"><canvas id="burnChart"></canvas></div>
+  </div>
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 style="margin:0;font-size:14.5px;">Realized FX Gain / Loss (BDT)</h3>
+      <span class="br-badge">Treasury</span>
+    </div>
+    <div style="position:relative;height:210px;"><canvas id="fxChart"></canvas></div>
+  </div>
+</div>
+
+<div class="br-card" style="margin-bottom:18px;">
+  <h3 style="margin:0 0 12px;font-size:15px;">Client Profitability &amp; Effective Hourly Rate Matrix</h3>
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Client</th><th class="sz-num">Revenue ({{ currency }})</th><th class="sz-num">Direct Cost</th><th class="sz-num">Gross Margin</th><th class="sz-num">Margin %</th><th class="sz-num">Sold / Consumed</th><th>Burn Health</th><th class="sz-num">Eff. Rate/hr</th></tr></thead>
+      <tbody>
+        {% for cp in analytics.client_profitability %}
+        <tr>
+          <td><strong>{{ cp.company_name }}</strong></td>
+          <td class="sz-num">{{ "{:,.2f}".format(cp.revenue) }}</td>
+          <td class="sz-num">{{ "{:,.2f}".format(cp.cost) }}</td>
+          <td class="sz-num"><strong>{{ "{:,.2f}".format(cp.margin) }}</strong></td>
+          <td class="sz-num"><span class="br-badge {% if cp.margin_pct >= 60 %}ok{% elif cp.margin_pct >= 35 %}warn{% else %}bad{% endif %}">{{ cp.margin_pct }}%</span></td>
+          <td class="sz-num">{{ cp.consumed_hours }}h / {{ cp.sold_hours }}h</td>
+          <td><span class="br-badge {% if cp.over_servicing %}bad{% elif cp.burn_pct >= 65 %}warn{% else %}ok{% endif %}">{{ cp.burn_pct }}%</span></td>
+          <td class="sz-num">{{ "{:,.2f}".format(cp.effective_hourly_rate) }} {{ currency }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="sz-empty">No client financial data available.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-grid-2">
+  <div class="br-card">
+    <h3 style="margin:0 0 12px;font-size:15px;">Editor Efficiency Leaderboard</h3>
+    <div class="br-table-wrap">
+      <table class="br-table">
+        <thead><tr><th>Editor</th><th class="sz-num">Delivered</th><th class="sz-num">1st-Pass %</th><th class="sz-num">Internal TAT</th><th class="sz-num">Avg Rev</th><th class="sz-num">Util %</th></tr></thead>
+        <tbody>
+          {% for ed in analytics.editor_leaderboard %}
+          <tr>
+            <td><strong>{{ ed.name }}</strong></td>
+            <td class="sz-num">{{ ed.delivered }} / {{ ed.assigned }}</td>
+            <td class="sz-num"><span class="br-badge ok">{{ ed.first_pass_pct }}%</span></td>
+            <td class="sz-num">{{ ed.avg_internal_tat }}h</td>
+            <td class="sz-num">{{ ed.avg_revisions }}</td>
+            <td class="sz-num"><span class="br-badge {% if ed.utilization_pct > 90 %}bad{% elif ed.utilization_pct > 70 %}warn{% else %}accent{% endif %}">{{ ed.utilization_pct }}%</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="sz-empty">No production team members found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="br-card">
+    <h3 style="margin:0 0 12px;font-size:15px;">Stage Bottlenecks &amp; CRM Lead Sources</h3>
+    <div class="br-table-wrap" style="margin-bottom:14px;">
+      <table class="br-table">
+        <thead><tr><th>Active Stage</th><th class="sz-num">Cuts Waiting</th><th class="sz-num">Avg Dwell (hrs)</th></tr></thead>
+        <tbody>
+          {% for sb in analytics.stage_bottlenecks %}
+          <tr>
+            <td><strong>{{ sb.stage.replace('_', ' ').title() }}</strong></td>
+            <td class="sz-num">{{ sb.count }}</td>
+            <td class="sz-num"><span class="br-badge {% if sb.avg_dwell_hours > 24 %}warn{% else %}ok{% endif %}">{{ sb.avg_dwell_hours }}h</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="sz-empty">Pipeline clear.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="br-table-wrap">
+      <table class="br-table">
+        <thead><tr><th>CRM Lead Source</th><th class="sz-num">Leads</th><th class="sz-num">Won</th><th class="sz-num">Pipeline Val</th></tr></thead>
+        <tbody>
+          {% for cs in analytics.crm_sources %}
+          <tr>
+            <td><strong>{{ cs.source }}</strong></td>
+            <td class="sz-num">{{ cs.leads }}</td>
+            <td class="sz-num">{{ cs.won }}</td>
+            <td class="sz-num">{{ "{:,.0f}".format(cs.val) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  var profit = {{ analytics.client_profitability | tojson }};
+  var forecast = {{ analytics.bookings_vs_earned | tojson }};
+  var aging = {{ analytics.aging | tojson }};
+  var retainers = {{ analytics.retainer_health | tojson }};
+  var fx = {{ analytics.fx_trend | tojson }};
+  if (typeof Chart === 'undefined') return;
+
+  var charts = [];
+  function tk() {
+    var cs = getComputedStyle(document.documentElement);
+    return {
+      text: cs.getPropertyValue('--text-secondary').trim() || '#a8b1bf',
+      grid: cs.getPropertyValue('--border-subtle').trim() || 'rgba(255,255,255,0.08)',
+      yellow: cs.getPropertyValue('--brand-yellow').trim() || '#fff33e',
+      green: cs.getPropertyValue('--br-in').trim() || '#4ade80',
+      azure: cs.getPropertyValue('--br-azure').trim() || '#60a5fa',
+      amber: cs.getPropertyValue('--br-amber').trim() || '#f59e0b',
+      red: cs.getPropertyValue('--br-out').trim() || '#f87171',
+      surface: cs.getPropertyValue('--bg-surface').trim() || '#090b0f',
+      ink: cs.getPropertyValue('--text-primary').trim() || '#f5f6f8'
+    };
+  }
+
+  function renderAll() {
+    charts.forEach(function (c) { c.destroy(); });
+    charts = [];
+    var t = tk();
+    var tip = { backgroundColor: t.surface, titleColor: t.ink, bodyColor: t.text, borderColor: t.grid, borderWidth: 1 };
+    var scales = { x: { ticks: { color: t.text }, grid: { color: t.grid } }, y: { beginAtZero: true, ticks: { color: t.text }, grid: { color: t.grid } } };
+
+    charts.push(new Chart(document.getElementById('revChart'), {
+      type: 'bar',
+      data: {
+        labels: profit.map(function (r) { return r.company_name; }),
+        datasets: [
+          { label: 'Revenue', data: profit.map(function (r) { return r.revenue; }), backgroundColor: t.yellow, borderRadius: 6 },
+          { label: 'Margin', data: profit.map(function (r) { return r.margin; }), backgroundColor: t.green, borderRadius: 6 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: t.text } }, tooltip: tip }, scales: scales }
+    }));
+
+    charts.push(new Chart(document.getElementById('forecastChart'), {
+      type: 'line',
+      data: {
+        labels: forecast.map(function (f) { return f.period; }),
+        datasets: [
+          { label: 'Bookings', data: forecast.map(function (f) { return f.bookings; }), borderColor: t.azure, tension: 0.3 },
+          { label: 'Earned Rev', data: forecast.map(function (f) { return f.earned; }), borderColor: t.yellow, tension: 0.3 },
+          { label: 'Cash Collected', data: forecast.map(function (f) { return f.cash_collected; }), borderColor: t.green, tension: 0.3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: t.text } }, tooltip: tip }, scales: scales }
+    }));
+
+    charts.push(new Chart(document.getElementById('agingChart'), {
+      type: 'doughnut',
+      data: {
+        labels: aging.length ? aging.map(function (a) { return a.bucket; }) : ['No Open AR'],
+        datasets: [{ data: aging.length ? aging.map(function (a) { return a.amount; }) : [1], backgroundColor: [t.green, t.amber, t.red, '#a78bfa'], borderColor: t.surface, borderWidth: 2 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: t.text } }, tooltip: tip } }
+    }));
+
+    charts.push(new Chart(document.getElementById('burnChart'), {
+      type: 'bar',
+      data: {
+        labels: retainers.map(function (r) { return r.company_name; }),
+        datasets: [
+          { label: 'Sold Hrs', data: retainers.map(function (r) { return r.sold_hours; }), backgroundColor: t.azure, borderRadius: 6 },
+          { label: 'Consumed Hrs', data: retainers.map(function (r) { return r.consumed_hours; }), backgroundColor: t.amber, borderRadius: 6 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: t.text } }, tooltip: tip }, scales: scales }
+    }));
+
+    charts.push(new Chart(document.getElementById('fxChart'), {
+      type: 'bar',
+      data: {
+        labels: fx.length ? fx.map(function (x) { return x.period; }) : ['No Settlements'],
+        datasets: [{ label: 'Net FX Gain/Loss', data: fx.length ? fx.map(function (x) { return x.net_fx_bdt; }) : [0], backgroundColor: fx.map(function (x) { return x.net_fx_bdt >= 0 ? t.green : t.red; }), borderRadius: 6 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: tip }, scales: scales }
+    }));
+  }
+
+  renderAll();
+  window.addEventListener('sz:theme', renderAll);
+})();
+</script>
+{% endblock %}

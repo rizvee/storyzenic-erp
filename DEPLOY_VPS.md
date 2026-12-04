@@ -1,0 +1,40 @@
+# StoryZenic Digital ERP — Hostinger KVM2 VPS Deployment & Recovery Runbook
+
+## 1. Hostinger KVM2 Server Hardening (`scripts/vps_hardening.sh`)
+Run once on a fresh Ubuntu 24.04 LTS KVM2 VPS as root:
+1. Create a non-root deploy user with sudo + SSH authorized_keys.
+2. Disable root SSH login and password authentication (`/etc/ssh/sshd_config`: `PermitRootLogin no`, `PasswordAuthentication no`).
+3. Enable UFW allowing only `22/tcp`, `80/tcp`, and `443/tcp`. Never expose PostgreSQL (`5432`) or ZKTeco K40 (`4370`) to the public internet.
+4. Enable `fail2ban` on `sshd`.
+5. Install Docker Engine + Docker Compose plugin.
+
+## 2. Environment & Caddy HTTPS Setup
+1. Clone the private repository into `/opt/storyzenic-erp`.
+2. Copy `.env.example` to `.env` and populate strong secrets (`SECRET_KEY`, `POSTGRES_PASSWORD`, `DEVICE_PUSH_SHARED_SALT`), `APP_DOMAIN=app.storyzenic.com`, `APP_BASE_URL=https://app.storyzenic.com`, `SESSION_COOKIE_SECURE=1`.
+3. Point DNS `A` record for `app.storyzenic.com` to the VPS IP.
+4. Start the production stack with Caddy automatic TLS:
+   ```bash
+   docker compose --profile prod up -d --build
+   ```
+5. Verify HTTPS health check: `curl -fsS https://app.storyzenic.com/healthz`.
+
+## 3. Nightly Backups & Offsite Sync (`scripts/backup.sh`)
+- Keeps 14 days of nightly compressed `pg_dump` backups locally in `/opt/storyzenic-backups/daily/`.
+- Keeps 8 weekly backups for offsite sync (rclone to Cloudflare R2 / Backblaze B2 / Google Drive).
+- Install cron (`crontab -e`):
+  ```cron
+  0 2 * * * /opt/storyzenic-erp/scripts/backup.sh >> /var/log/storyzenic-backup.log 2>&1
+  ```
+
+## 4. Monthly Restore Drill (`scripts/restore_test.sh`)
+A backup that has never been restored is not a backup. Run monthly against a disposable scratch database `storyzenic_restore_test`:
+```bash
+./scripts/restore_test.sh /opt/storyzenic-backups/daily/latest.sql.gz
+```
+The script restores into `storyzenic_restore_test`, checks row counts across `users`, `invoices`, `journal_entries`, and `raw_punches`, and drops the scratch database cleanly.
+
+## 5. Under-2-Hour Rebuild Procedure
+1. Provision replacement Ubuntu 24.04 VPS → run `scripts/vps_hardening.sh`.
+2. Restore `.env` from password manager → `git clone` repo → `docker compose up -d postgres`.
+3. Restore latest offsite `.sql.gz` into `storyzenic_erp` → `docker compose --profile prod up -d`.
+4. Verify `/healthz` and Trial Balance (`difference == 0.00`).

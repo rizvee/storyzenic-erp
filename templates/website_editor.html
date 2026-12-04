@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Visual Website Builder — {{ app_name }}{% endblock %}
+{% block page_title %}Website Visual Canvas{% endblock %}
+{% block page_sub %}WYSIWYG Section Builder · Animation Studio · Same-Server Publish{% endblock %}
+{% block back_url %}/website{% endblock %}
+
+{% block content %}
+<div class="br-card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <button class="br-btn br-btn-primary" type="button" onclick="setViewport('100%')">Desktop</button>
+    <button class="br-btn" type="button" onclick="setViewport('768px')">Tablet</button>
+    <button class="br-btn" type="button" onclick="setViewport('390px')">Mobile</button>
+    <a class="br-btn" href="/site" target="_blank">Open Live /site</a>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input class="br-input" id="pub-note" aria-label="Publish revision note" placeholder="Publish note..." style="width:180px;">
+    <button class="br-btn" type="button" onclick="saveDraft()">Save Draft</button>
+    <button class="br-btn br-btn-primary" type="button" onclick="publishLive()">Publish Live</button>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:minmax(340px, 410px) 1fr;gap:16px;align-items:start;">
+  <div class="br-card" style="max-height:82vh;overflow-y:auto;">
+    <div class="sz-tabs" style="margin-bottom:12px;">
+      <button class="sz-tab active" data-tab="sections">Sections</button>
+      <button class="sz-tab" data-tab="style">Style</button>
+      <button class="sz-tab" data-tab="motion">Motion</button>
+      <button class="sz-tab" data-tab="revisions">Revisions</button>
+    </div>
+
+    <div class="sz-panel active" id="tab-sections">
+      <div style="display:flex;flex-direction:column;gap:8px;" id="sec-list">
+        {% for s in settings.sections_json %}
+        <div class="br-card sec-row" draggable="true" data-sid="{{ s.id }}" data-stype="{{ s.type }}" style="padding:10px;background:var(--bg-canvas);cursor:grab;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;">
+              <input type="checkbox" class="sec-en" {{ 'checked' if s.enabled }} onchange="pushLivePreview()"> {{ s.type | title }}
+            </label>
+            <div style="display:flex;gap:4px;">
+              <button class="br-btn" style="height:24px;padding:0 7px;" type="button" onclick="moveSec(this,-1)">▲</button>
+              <button class="br-btn" style="height:24px;padding:0 7px;" type="button" onclick="moveSec(this,1)">▼</button>
+            </div>
+          </div>
+          <input class="br-input sec-title" aria-label="{{ s.type }} title" value="{{ s.title }}" oninput="pushLivePreview()" style="margin-bottom:6px;">
+          <input class="br-input sec-sub" aria-label="{{ s.type }} subtitle" value="{{ s.subtitle }}" oninput="pushLivePreview()">
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="sz-panel" id="tab-style">
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="sz-field"><label>Hero Eyebrow</label><input class="br-input" id="st-eyebrow" value="{{ settings.hero_eyebrow }}" oninput="pushLivePreview()"></div>
+        <div class="sz-field"><label>Announcement Banner</label><input class="br-input" id="st-banner" value="{{ settings.announcement_banner }}" oninput="pushLivePreview()"></div>
+        <div class="sz-field"><label>Default Theme</label><select class="br-input" id="st-theme" onchange="pushLivePreview()"><option value="dark" {{ 'selected' if settings.default_theme == 'dark' }}>Dark</option><option value="light" {{ 'selected' if settings.default_theme == 'light' }}>Light</option></select></div>
+        <div class="sz-field"><label>Canvas Background Hex</label><input class="br-input" type="color" id="st-bg" value="{{ settings.style_json.bg_canvas }}" oninput="pushLivePreview()"></div>
+        <div class="sz-field"><label>Surface Card Hex</label><input class="br-input" type="color" id="st-surf" value="{{ settings.style_json.bg_surface }}" oninput="pushLivePreview()"></div>
+        <div class="sz-field"><label>StoryZenic Accent Yellow Hex</label><input class="br-input" type="color" id="st-yel" value="{{ settings.style_json.accent_yellow }}" oninput="pushLivePreview()"></div>
+        <div class="sz-field"><label>Border Radius (<span id="lbl-rad">{{ settings.style_json.radius_px }}</span>px)</label><input type="range" min="4" max="28" id="st-rad" value="{{ settings.style_json.radius_px }}" oninput="document.getElementById('lbl-rad').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field"><label>Typography Scale (<span id="lbl-ts">{{ settings.style_json.type_scale }}</span>x)</label><input type="range" min="0.85" max="1.25" step="0.05" id="st-ts" value="{{ settings.style_json.type_scale }}" oninput="document.getElementById('lbl-ts').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field"><label>Glassmorphism Blur (<span id="lbl-blur">{{ settings.style_json.glass_blur_px }}</span>px)</label><input type="range" min="0" max="24" id="st-blur" value="{{ settings.style_json.glass_blur_px }}" oninput="document.getElementById('lbl-blur').textContent=this.value;pushLivePreview()"></div>
+      </div>
+    </div>
+
+    <div class="sz-panel" id="tab-motion">
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="sz-field">
+          <label>Scroll Reveal Preset</label>
+          <select class="br-input" id="an-preset" onchange="pushLivePreview()">
+            {% for p in ['fade-up', 'slide-in', 'scale-reveal', 'stagger-children', 'none'] %}
+            <option value="{{ p }}" {{ 'selected' if settings.animation_json.reveal_preset == p }}>{{ p }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="sz-field"><label>Duration (<span id="lbl-dur">{{ settings.animation_json.duration_ms }}</span>ms)</label><input type="range" min="150" max="1200" step="30" id="an-dur" value="{{ settings.animation_json.duration_ms }}" oninput="document.getElementById('lbl-dur').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field"><label>Delay (<span id="lbl-del">{{ settings.animation_json.delay_ms }}</span>ms)</label><input type="range" min="0" max="400" step="20" id="an-del" value="{{ settings.animation_json.delay_ms }}" oninput="document.getElementById('lbl-del').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field"><label>Stagger Interval (<span id="lbl-stag">{{ settings.animation_json.stagger_ms }}</span>ms)</label><input type="range" min="0" max="200" step="10" id="an-stag" value="{{ settings.animation_json.stagger_ms }}" oninput="document.getElementById('lbl-stag').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field">
+          <label>Cubic-Bezier Easing</label>
+          <select class="br-input" id="an-ease" onchange="pushLivePreview()">
+            <option value="cubic-bezier(0.16, 1, 0.3, 1)">Studio Quint (0.16, 1, 0.3, 1)</option>
+            <option value="cubic-bezier(0.22, 1, 0.36, 1)">Smooth Out (0.22, 1, 0.36, 1)</option>
+            <option value="ease-out">Ease Out</option>
+          </select>
+        </div>
+        <div class="sz-field"><label>Studio Sunray Glow Intensity (<span id="lbl-glow">{{ settings.animation_json.glow_intensity }}</span>)</label><input type="range" min="0" max="1" step="0.05" id="an-glow" value="{{ settings.animation_json.glow_intensity }}" oninput="document.getElementById('lbl-glow').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field"><label>Gradient Angle (<span id="lbl-ang">{{ settings.animation_json.gradient_angle }}</span>deg)</label><input type="range" min="0" max="360" step="15" id="an-ang" value="{{ settings.animation_json.gradient_angle }}" oninput="document.getElementById('lbl-ang').textContent=this.value;pushLivePreview()"></div>
+        <div class="sz-field"><label>Parallax &amp; Hover Lift (<span id="lbl-par">{{ settings.animation_json.parallax_strength }}</span>)</label><input type="range" min="0" max="24" step="2" id="an-par" value="{{ settings.animation_json.parallax_strength }}" oninput="document.getElementById('lbl-par').textContent=this.value;pushLivePreview()"></div>
+      </div>
+    </div>
+
+    <div class="sz-panel" id="tab-revisions">
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        {% for rv in revisions %}
+        <div class="br-card" style="padding:10px;background:var(--bg-canvas);display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <strong>v{{ rv.version_number }}</strong> · <span class="br-badge accent">{{ rv.status }}</span>
+            <div style="font-size:11.5px;color:var(--text-secondary);">{{ rv.note }}</div>
+          </div>
+          <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="rollbackRev({{ rv.id }})">Rollback</button>
+        </div>
+        {% else %}
+        <div class="sz-empty">Publish a version to start revision history.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="br-card" style="padding:12px;display:flex;justify-content:center;background:var(--bg-canvas);">
+    <iframe id="ws-canvas-frame" title="Live Public Website Canvas" src="/site?preview=draft" style="width:100%;height:78vh;border:1px solid var(--border-strong);border-radius:12px;background:#030406;transition:width 220ms;"></iframe>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-tab[data-tab]').forEach(function (t) {
+  t.onclick = function () {
+    document.querySelectorAll('.sz-tab[data-tab]').forEach(function (x) { x.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    t.classList.add('active');
+    document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+  };
+});
+
+var dragSrc = null;
+document.querySelectorAll('#sec-list .sec-row').forEach(function (row) {
+  row.addEventListener('dragstart', function () { dragSrc = row; });
+  row.addEventListener('dragover', function (e) { e.preventDefault(); });
+  row.addEventListener('drop', function (e) {
+    e.preventDefault();
+    if (dragSrc && dragSrc !== row) {
+      row.parentNode.insertBefore(dragSrc, row);
+      pushLivePreview();
+    }
+  });
+});
+
+function moveSec(btn, dir) {
+  var row = btn.closest('.sec-row');
+  var p = row.parentNode;
+  if (dir < 0 && row.previousElementSibling) p.insertBefore(row, row.previousElementSibling);
+  else if (dir > 0 && row.nextElementSibling) p.insertBefore(row, row.nextElementSibling.nextSibling);
+  pushLivePreview();
+}
+
+function setViewport(w) {
+  document.getElementById('ws-canvas-frame').style.width = w;
+}
+
+function collectState() {
+  var sections = Array.from(document.querySelectorAll('#sec-list .sec-row')).map(function (r) {
+    return {
+      id: r.dataset.sid,
+      type: r.dataset.stype,
+      enabled: r.querySelector('.sec-en').checked,
+      title: r.querySelector('.sec-title').value,
+      subtitle: r.querySelector('.sec-sub').value
+    };
+  });
+  var heroSec = sections.find(function (s) { return s.id === 'hero'; }) || {};
+  return {
+    hero_eyebrow: document.getElementById('st-eyebrow').value,
+    hero_headline: heroSec.title || 'Stories Cut to Hold Attention.',
+    hero_subheadline: heroSec.subtitle || '',
+    announcement_banner: document.getElementById('st-banner').value,
+    default_theme: document.getElementById('st-theme').value,
+    sections_json: sections,
+    style_json: {
+      bg_canvas: document.getElementById('st-bg').value,
+      bg_surface: document.getElementById('st-surf').value,
+      accent_yellow: document.getElementById('st-yel').value,
+      radius_px: Number(document.getElementById('st-rad').value),
+      type_scale: Number(document.getElementById('st-ts').value),
+      glass_blur_px: Number(document.getElementById('st-blur').value),
+      default_theme: document.getElementById('st-theme').value
+    },
+    animation_json: {
+      reveal_preset: document.getElementById('an-preset').value,
+      duration_ms: Number(document.getElementById('an-dur').value),
+      delay_ms: Number(document.getElementById('an-del').value),
+      stagger_ms: Number(document.getElementById('an-stag').value),
+      easing: document.getElementById('an-ease').value,
+      glow_intensity: Number(document.getElementById('an-glow').value),
+      gradient_angle: Number(document.getElementById('an-ang').value),
+      parallax_strength: Number(document.getElementById('an-par').value)
+    }
+  };
+}
+
+function pushLivePreview() {
+  var frame = document.getElementById('ws-canvas-frame');
+  if (frame && frame.contentWindow) {
+    frame.contentWindow.postMessage({ type: 'sz_canvas_sync', state: collectState() }, location.origin);
+  }
+}
+
+function saveDraft() {
+  window.szFetch('/website/api/editor/draft', { method: 'POST', body: JSON.stringify(collectState()) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (d.ok) window.szToast('Draft saved'); });
+}
+
+function publishLive() {
+  var st = collectState();
+  st.note = document.getElementById('pub-note').value || 'Published from Visual Canvas';
+  window.szFetch('/website/api/editor/publish', { method: 'POST', body: JSON.stringify(st) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (d.ok) { window.szToast('Published live v' + d.version); location.reload(); } });
+}
+
+function rollbackRev(id) {
+  window.szFetch('/website/api/revisions/' + id + '/rollback', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (d.ok) { window.szToast('Rolled back to v' + d.restored_version); location.reload(); } });
+}
+</script>
+{% endblock %}

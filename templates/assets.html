@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Hardware &amp; Licenses — {{ app_name }}{% endblock %}
+{% block page_title %}HARDWARE &amp; LICENSE ASSETS{% endblock %}
+{% block page_sub %}WORKSTATIONS · GPUS · NAS · SOFTWARE SEATS{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs" style="margin-bottom:14px;">
+  <button class="sz-tab active" data-tab="inventory">Workstation &amp; Gear Inventory ({{ hardware | length }})</button>
+  <button class="sz-tab" data-tab="bookings">Booking Timeline &amp; Conflict Guard ({{ bookings | length }})</button>
+  <button class="sz-tab" data-tab="logs">Handover &amp; Maintenance Logs</button>
+  <button class="sz-tab" data-tab="licenses">Software License Seats ({{ licenses | length }})</button>
+  <div style="margin-left:auto;display:flex;gap:8px;">
+    <button class="br-btn" type="button" onclick="window.szOpenModuleSettings('assets', 'asset')">Settings</button>
+    <button class="br-btn br-btn-primary" onclick="document.getElementById('hw-modal').classList.add('open')">+ Add Hardware</button>
+  </div>
+</div>
+
+<div class="sz-panel active" id="tab-inventory">
+  <div class="br-card">
+    <div class="br-table-wrap">
+      <table class="br-table">
+        <thead><tr><th>Tag</th><th>Model</th><th>Holder</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for h in hardware %}
+          <tr>
+            <td><strong>{{ h.asset_tag }}</strong></td>
+            <td>{{ h.brand_model }}<div style="font-size:11px;color:var(--text-muted);">{{ h.specs_note }}</div></td>
+            <td>{{ h.holder_name or 'In Storage' }}</td>
+            <td><span class="br-badge {% if h.status == 'assigned' %}ok{% else %}accent{% endif %}">{{ h.status.upper() }}</span></td>
+            <td><button class="br-btn" onclick="logMaint({{ h.id }})">Maint</button></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="sz-empty">No hardware assets logged.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-licenses">
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="margin:0;font-size:16px;">Software Seats</h3>
+      <button class="br-btn br-btn-primary" onclick="document.getElementById('lic-modal').classList.add('open')">+ Assign Seat</button>
+    </div>
+    <div class="br-table-wrap">
+      <table class="br-table">
+        <thead><tr><th>Software</th><th>Seat / Key</th><th>Assigned To</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for l in licenses %}
+          <tr>
+            <td>{{ l.software_name }}</td>
+            <td>{{ l.seat_email_or_key }}</td>
+            <td>{{ l.assigned_name or 'Unassigned' }}</td>
+            <td><span class="br-badge ok">{{ l.status.upper() }}</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="sz-empty">No license seats allocated yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-logs">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Handover / Return Audit Trail</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Asset</th><th>Member</th><th>Action</th><th>Date</th></tr></thead>
+          <tbody>
+            {% for aa in assignments %}
+            <tr><td><strong>{{ aa.asset_tag }}</strong></td><td>{{ aa.employee_name }}</td><td><span class="br-badge accent">{{ aa.action.upper() }}</span></td><td>{{ aa.action_date }}</td></tr>
+            {% else %}
+            <tr><td colspan="4" class="sz-empty">No handover logs recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Maintenance Tickets ({{ maintenance | length }})</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Asset</th><th>Issue</th><th class="sz-num">Cost (BDT)</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for m in maintenance %}
+            <tr><td><strong>{{ m.asset_tag }}</strong></td><td>{{ m.issue_description }}</td><td class="sz-num">{{ m.cost_bdt }}</td><td><span class="br-badge warn">{{ m.status.upper() }}</span></td></tr>
+            {% else %}
+            <tr><td colspan="4" class="sz-empty">No maintenance logs recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-bookings">
+<div class="br-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+    <div>
+      <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Workstation &amp; Gear Booking</span>
+      <h3 style="margin:6px 0 0;font-size:16px;">Resource Timeline &amp; Conflict Guard ({{ bookings | length }} Bookings)</h3>
+    </div>
+    <button class="br-btn br-btn-primary" type="button" onclick="document.getElementById('bk-modal').classList.add('open')">+ Book Workstation / Gear</button>
+  </div>
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Asset</th><th>Booked By / Project</th><th>Window (Dhaka)</th><th>Timeline Span</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for b in bookings %}
+        <tr>
+          <td><strong>{{ b.asset_tag }}</strong><div style="font-size:11px;color:var(--text-muted);">{{ b.brand_model }}</div></td>
+          <td>{{ b.employee_name }}<div style="font-size:11px;color:var(--text-muted);">{{ b.deliverable_title or b.project_title or b.notes or 'Studio Session' }}</div></td>
+          <td class="sz-timer" style="text-align:left;">{{ b.start_at | dhaka }} → {{ b.end_at | dhaka }}</td>
+          <td style="min-width:140px;">
+            <div class="sz-timeline-bar"><div class="sz-timeline-fill" style="width:{% if b.status == 'completed' %}100{% elif b.status == 'in_use' %}68{% else %}45{% endif %}%;{% if b.status == 'cancelled' %}opacity:.25;{% endif %}"></div></div>
+          </td>
+          <td><span class="br-badge {% if b.status == 'in_use' %}warn{% elif b.status == 'completed' %}ok{% elif b.status == 'cancelled' %}bad{% else %}accent{% endif %}">{{ b.status.upper() }}</span></td>
+          <td>
+            <div style="display:flex;gap:4px;">
+              {% if b.status == 'confirmed' %}<button class="br-btn" type="button" onclick="setBookingStatus({{ b.id }}, 'in_use')">Start</button>{% endif %}
+              {% if b.status in ['confirmed', 'in_use'] %}<button class="br-btn" type="button" onclick="setBookingStatus({{ b.id }}, 'completed')">Done</button><button class="br-btn br-btn-danger" type="button" onclick="setBookingStatus({{ b.id }}, 'cancelled')">Cancel</button>{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="sz-empty">No workstation or equipment reservations scheduled yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+</div>
+
+<div class="sz-modal-backdrop" id="bk-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Book Workstation or Gear</h3>
+    <form id="bk-form" class="sz-form-grid">
+      <div class="sz-field"><label>Hardware Asset *</label><select class="br-select" name="asset_id">{% for h in hardware %}<option value="{{ h.id }}">{{ h.asset_tag }} — {{ h.brand_model }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Editor / Member *</label><select class="br-select" name="employee_id">{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Start (UTC ISO) *</label><input class="br-input" name="start_at" type="datetime-local" required></div>
+      <div class="sz-field"><label>End (UTC ISO) *</label><input class="br-input" name="end_at" type="datetime-local" required></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Deliverable (Optional)</label><select class="br-select" name="deliverable_id"><option value="">— General / Render Session —</option>{% for d in deliverables %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}</select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Notes</label><input class="br-input" name="notes" placeholder="4K color pass / DaVinci render"></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="br-btn" onclick="document.getElementById('bk-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Confirm Booking</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="sz-modal-backdrop" id="hw-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Add Hardware Asset</h3>
+    <form id="hw-form" class="sz-form-grid">
+      <div class="sz-field"><label>Asset Tag *</label><input class="br-input" name="asset_tag" required placeholder="SZ-WS-02"></div>
+      <div class="sz-field"><label>Category</label><input class="br-input" name="category" value="Workstation"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Brand / Model *</label><input class="br-input" name="brand_model" required></div>
+      <div class="sz-field"><label>Serial #</label><input class="br-input" name="serial_number"></div>
+      <div class="sz-field"><label>Cost (BDT)</label><input class="br-input" name="purchase_cost_bdt" type="number" value="0"></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="br-btn" onclick="document.getElementById('hw-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Save Asset</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="sz-modal-backdrop" id="lic-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Assign Software License Seat</h3>
+    <form id="lic-form" class="sz-form-grid">
+      <div class="sz-field"><label>Subscription</label><select class="br-select" name="subscription_id">{% for s in subs %}<option value="{{ s.id }}">{{ s.vendor_name }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Employee</label><select class="br-select" name="employee_id">{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Seat Email / License Key</label><input class="br-input" name="seat_email_or_key" required></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="br-btn" onclick="document.getElementById('lic-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Assign Seat</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById('hw-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {}; new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/assets/api/hardware', { method: 'POST', body: JSON.stringify(body) }).then(function (r) { if (r.ok) location.reload(); });
+});
+document.getElementById('lic-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {}; new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/assets/api/licenses', { method: 'POST', body: JSON.stringify(body) }).then(function (r) { if (r.ok) location.reload(); });
+});
+function logMaint(id) {
+  var issue = prompt('Describe maintenance issue:');
+  if (!issue) return;
+  window.szFetch('/assets/api/hardware/' + id + '/maintenance', { method: 'POST', body: JSON.stringify({ issue_description: issue }) })
+    .then(function (r) { if (r.ok) window.szToast('Maintenance logged'); });
+}
+var bkf = document.getElementById('bk-form');
+if (bkf) {
+  bkf.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = {};
+    new FormData(bkf).forEach(function (v, k) { if (v !== '') body[k] = v; });
+    window.szFetch('/assets/api/bookings', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) return window.szToast(res.j.error || 'Booking conflict', 'error');
+        window.szToast('Resource booked');
+        location.reload();
+      });
+  });
+}
+function setBookingStatus(id, st) {
+  window.szFetch('/assets/api/bookings/' + id + '/status', { method: 'POST', body: JSON.stringify({ status: st }) })
+    .then(function (r) { if (r.ok) { window.szToast('Booking ' + st); location.reload(); } });
+}
+document.querySelectorAll('.sz-tab[data-tab]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-tab[data-tab]').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    btn.classList.add('active');
+    var p = document.getElementById('tab-' + btn.dataset.tab);
+    if (p) p.classList.add('active');
+  });
+});
+</script>
+{% endblock %}

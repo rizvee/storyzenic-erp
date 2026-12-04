@@ -1,0 +1,37 @@
+# StoryZenic Digital ERP & Public Website — Same-Server Production Caddy Reverse Proxy
+# Both app.storyzenic.com (private ERP) and storyzenic.com (public website) terminate on app:5000,
+# where Flask enforces strict host-based route isolation.
+
+{$APP_DOMAIN:app.storyzenic.com} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy app:5000 {
+		health_uri /healthz
+		health_interval 30s
+	}
+}
+
+{$PUBLIC_SITE_DOMAIN:storyzenic.com}, www.{$PUBLIC_SITE_DOMAIN:storyzenic.com} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy app:5000 {
+		health_uri /healthz
+		health_interval 30s
+	}
+}

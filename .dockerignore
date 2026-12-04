@@ -1,0 +1,10 @@
+.vendor/
+.git/
+.pytest_cache/
+__pycache__/
+*.pyc
+.venv/
+venv/
+backups/
+*.sql.gz
+*.log

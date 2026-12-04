@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% block title %}System Settings Hub — {{ app_name }}{% endblock %}
+{% block page_title %}Unified Settings Hub{% endblock %}
+{% block page_sub %}ORGANIZATION · ZERO-HARDCODE MODULES · CUSTOM FIELDS · SECURITY · BACKUPS{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div style="display:grid;grid-template-columns:minmax(230px,260px) minmax(0,1fr);gap:16px;align-items:start;">
+  <aside class="br-card" style="position:sticky;top:76px;display:flex;flex-direction:column;gap:5px;">
+    <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.1em;padding:4px 8px 6px;">Configuration</div>
+    <button type="button" class="br-nav-item sz-set-nav {{ 'current' if active_tab == 'org' else '' }}" data-stab="org">Organization &amp; Branding</button>
+    <button type="button" class="br-nav-item sz-set-nav {{ 'current' if active_tab == 'modules' else '' }}" data-stab="modules">Module Configurations ({{ module_configs | length }})</button>
+    <button type="button" class="br-nav-item sz-set-nav {{ 'current' if active_tab == 'custom-fields' else '' }}" data-stab="custom-fields">Custom Fields Studio ({{ custom_fields | length }})</button>
+    <button type="button" class="br-nav-item sz-set-nav {{ 'current' if active_tab == 'security' else '' }}" data-stab="security">Access Control &amp; Security</button>
+    <button type="button" class="br-nav-item sz-set-nav {{ 'current' if active_tab == 'system' else '' }}" data-stab="system">Backup, Export &amp; Health</button>
+  </aside>
+
+  <div style="min-width:0;">
+    <!-- Organization & Branding -->
+    <section class="br-card sz-set-panel {{ 'active' if active_tab == 'org' else '' }}" id="stab-org" style="display:{{ 'block' if active_tab == 'org' else 'none' }};">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <div>
+          <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Organization Profile</span>
+          <h2 style="margin:6px 0 0;font-size:18px;">Branding, Domains, Timezone &amp; Currencies</h2>
+        </div>
+        <img src="{{ url_for('static', filename='brand/story-zenic-lockup-dark.svg') }}" class="sz-lockup-dark" alt="StoryZenic" style="height:26px;">
+        <img src="{{ url_for('static', filename='brand/story-zenic-lockup-light.svg') }}" class="sz-lockup-light" alt="StoryZenic" style="height:26px;">
+      </div>
+      <form id="org-settings-form" class="sz-form-grid">
+        <div class="sz-field"><label>Company Name</label><input class="br-input" name="company_name" value="{{ org_profile.company_name }}" required></div>
+        <div class="sz-field"><label>Legal Address</label><input class="br-input" name="legal_address" value="{{ org_profile.legal_address }}"></div>
+        <div class="sz-field"><label>Primary Public Domain</label><input class="br-input" name="primary_domain" value="{{ org_profile.primary_domain }}"></div>
+        <div class="sz-field"><label>ERP App Domain</label><input class="br-input" name="app_domain" value="{{ org_profile.app_domain }}"></div>
+        <div class="sz-field"><label>Default Timezone</label><input class="br-input" name="timezone" value="{{ org_profile.timezone }}"></div>
+        <div class="sz-field"><label>Functional Currency</label><select class="br-select" name="functional_currency"><option value="BDT" {{ 'selected' if org_profile.functional_currency == 'BDT' }}>BDT</option><option value="USD" {{ 'selected' if org_profile.functional_currency == 'USD' }}>USD</option></select></div>
+        <div class="sz-field"><label>Reporting Currency</label><select class="br-select" name="reporting_currency"><option value="USD" {{ 'selected' if org_profile.reporting_currency == 'USD' }}>USD</option><option value="BDT" {{ 'selected' if org_profile.reporting_currency == 'BDT' }}>BDT</option></select></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Invoice Footer &amp; Bank Instructions</label><textarea class="br-textarea" name="invoice_footer" rows="2">{{ org_profile.invoice_footer }}</textarea></div>
+        <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+          <button class="br-btn br-btn-primary" type="submit">Save Organization Settings</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Module Configurations -->
+    <section class="br-card sz-set-panel {{ 'active' if active_tab == 'modules' else '' }}" id="stab-modules" style="display:{{ 'block' if active_tab == 'modules' else 'none' }};">
+      <div style="margin-bottom:14px;">
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Zero-Hardcode Rules</span>
+        <h2 style="margin:6px 0 0;font-size:18px;">Dynamic Module Settings (Live DB Policy)</h2>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        {% for mk, cfg in module_configs.items() %}
+        <div class="br-card" id="mod-box-{{ mk }}" style="background:var(--bg-canvas);{% if module_focus == mk %}border-color:var(--brand-yellow);{% endif %}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+            <strong style="font-size:15px;font-family:var(--font-display);">{{ mk.replace('_', ' ').title() }} Policy</strong>
+            <span class="br-badge accent">module_settings.{{ mk }}</span>
+          </div>
+          <form onsubmit="return saveModCfg(event, '{{ mk }}')" class="sz-form-grid">
+            {% for sk, sv in cfg.items() %}
+            <div class="sz-field" style="{% if sv is mapping or (sv is iterable and sv is not string) %}grid-column:1/-1;{% endif %}">
+              <label>{{ sk.replace('_', ' ').title() }}</label>
+              {% if sv is sameas true or sv is sameas false %}
+              <select class="br-select" data-mkey="{{ sk }}" data-mtype="bool">
+                <option value="true" {{ 'selected' if sv }}>Enabled (True)</option>
+                <option value="false" {{ 'selected' if not sv }}>Disabled (False)</option>
+              </select>
+              {% elif sv is number %}
+              <input class="br-input" type="number" step="any" data-mkey="{{ sk }}" data-mtype="num" value="{{ sv }}">
+              {% elif sv is string %}
+              <input class="br-input" data-mkey="{{ sk }}" data-mtype="str" value="{{ sv }}">
+              {% else %}
+              <textarea class="br-input" rows="2" data-mkey="{{ sk }}" data-mtype="json">{{ sv | tojson }}</textarea>
+              {% endif %}
+            </div>
+            {% endfor %}
+            <div style="grid-column:1/-1;display:flex;justify-content:flex-end;">
+              <button class="br-btn br-btn-primary" type="submit">Save {{ mk | title }} Policy</button>
+            </div>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- Custom Fields Studio -->
+    <section class="br-card sz-set-panel {{ 'active' if active_tab == 'custom-fields' else '' }}" id="stab-custom-fields" style="display:{{ 'block' if active_tab == 'custom-fields' else 'none' }};">
+      <div style="margin-bottom:14px;">
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Extensible Schema</span>
+        <h2 style="margin:6px 0 0;font-size:18px;">Custom Fields Studio</h2>
+      </div>
+      <form id="cf-create-form" class="sz-form-grid" style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--border-subtle);">
+        <div class="sz-field"><label>Entity Type</label>
+          <select class="br-select" name="entity_type">
+            <option value="lead">Lead (CRM)</option><option value="client">Client</option><option value="contract">Contract</option>
+            <option value="project">Project</option><option value="deliverable">Deliverable</option><option value="asset">Hardware Asset</option><option value="ticket">Helpdesk Ticket</option>
+          </select>
+        </div>
+        <div class="sz-field"><label>Field Label *</label><input class="br-input" name="label" required placeholder="Channel Niche / Resolution"></div>
+        <div class="sz-field"><label>Field Type</label>
+          <select class="br-select" name="field_type">
+            <option value="text">Text</option><option value="number">Number</option><option value="select">Dropdown Select</option>
+            <option value="date">Date</option><option value="url">External URL</option><option value="boolean">Yes / No Checkbox</option>
+          </select>
+        </div>
+        <div class="sz-field"><label>Select Options (comma-separated)</label><input class="br-input" name="options_csv" placeholder="4K, 1080p, Vertical"></div>
+        <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
+          <label style="font-size:12.5px;display:flex;align-items:center;gap:6px;"><input type="checkbox" name="is_required"> Required field</label>
+          <button class="br-btn br-btn-primary" type="submit">+ Add Custom Field</button>
+        </div>
+      </form>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Entity</th><th>Key</th><th>Label</th><th>Type</th><th>Required</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            {% for cf in custom_fields %}
+            <tr>
+              <td><span class="br-badge accent">{{ cf.entity_type }}</span></td>
+              <td><code>{{ cf.field_key }}</code></td>
+              <td><strong>{{ cf.label }}</strong></td>
+              <td>{{ cf.field_type }}</td>
+              <td>{{ 'Yes' if cf.is_required else 'No' }}</td>
+              <td><span class="br-badge {{ 'ok' if cf.is_active else 'bad' }}">{{ 'ACTIVE' if cf.is_active else 'DISABLED' }}</span></td>
+              <td><button class="br-btn" type="button" onclick="toggleCF({{ cf.id }})">{{ 'Disable' if cf.is_active else 'Enable' }}</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="sz-empty">No custom fields defined yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Security & Access Control -->
+    <section class="br-card sz-set-panel {{ 'active' if active_tab == 'security' else '' }}" id="stab-security" style="display:{{ 'block' if active_tab == 'security' else 'none' }};">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
+        <div>
+          <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Governance</span>
+          <h2 style="margin:6px 0 0;font-size:18px;">Access Control, Dual-Control &amp; Audit Posture</h2>
+        </div>
+        <div style="display:flex;gap:8px;">
+          {% if is_owner %}<a class="br-btn br-btn-primary" href="/admin/access">Edit Role RBAC Matrix →</a>{% endif %}
+          <a class="br-btn" href="/admin">Approvals Queue ({{ approvals_pending }})</a>
+          <a class="br-btn" href="/audit">Full Audit Log</a>
+        </div>
+      </div>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Time (Dhaka)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Source</th></tr></thead>
+          <tbody>
+            {% for a in recent_audit %}
+            <tr>
+              <td class="sz-timer" style="text-align:left;">{{ a.created_at | dhaka }}</td>
+              <td>{{ a.actor_email }}</td>
+              <td><strong>{{ a.action }}</strong></td>
+              <td>{{ a.entity_type }}</td>
+              <td><span class="br-badge">{{ a.source }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Backup, Export & Health -->
+    <section class="br-card sz-set-panel {{ 'active' if active_tab == 'system' else '' }}" id="stab-system" style="display:{{ 'block' if active_tab == 'system' else 'none' }};">
+      <div style="margin-bottom:14px;">
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Infrastructure &amp; Portability</span>
+        <h2 style="margin:6px 0 0;font-size:18px;">System Health &amp; Configuration Snapshots</h2>
+      </div>
+      <div class="sz-grid-3" style="margin-bottom:16px;">
+        <div class="sz-metric-card"><div class="sz-kpi-lbl">PostgreSQL DB</div><div class="sz-kpi-num" style="color:var(--br-in);">{{ 'ONLINE' if db_ok else 'DOWN' }}</div><div class="sz-kpi-sub">UTC storage · Dhaka display</div></div>
+        <div class="sz-metric-card"><div class="sz-kpi-lbl">K40 Devices Registered</div><div class="sz-kpi-num">{{ devices | length }}</div><div class="sz-kpi-sub">{% for d in devices %}{{ d.name }} ({{ d.status }}) {% endfor %}</div></div>
+        <div class="sz-metric-card"><div class="sz-kpi-lbl">Pending Dual-Control</div><div class="sz-kpi-num" style="color:var(--brand-yellow);">{{ approvals_pending }}</div><div class="sz-kpi-sub">maker-checker guard active</div></div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        {% if is_owner %}<a class="br-btn br-btn-primary" href="/settings/export.json">Download Config JSON Snapshot</a>{% endif %}
+        <a class="br-btn" href="/bi/export.csv?range=all&currency=BDT">Download BI Analytics CSV</a>
+        <a class="br-btn" href="/calendar/export.ics">Download Master Calendar (.ics)</a>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-set-nav').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-set-nav').forEach(function (b) { b.classList.remove('current'); });
+    document.querySelectorAll('.sz-set-panel').forEach(function (p) { p.style.display = 'none'; p.classList.remove('active'); });
+    btn.classList.add('current');
+    var target = document.getElementById('stab-' + btn.dataset.stab);
+    if (target) { target.style.display = 'block'; target.classList.add('active'); }
+  });
+});
+
+document.getElementById('org-settings-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/settings/api/organization', { method: 'POST', body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Error', 'error');
+      window.szToast('Organization settings updated');
+    });
+});
+
+function saveModCfg(e, mk) {
+  e.preventDefault();
+  var payload = {};
+  e.target.querySelectorAll('[data-mkey]').forEach(function (el) {
+    var k = el.dataset.mkey, tp = el.dataset.mtype;
+    if (tp === 'bool') payload[k] = (el.value === 'true');
+    else if (tp === 'num') payload[k] = Number(el.value);
+    else if (tp === 'json') { try { payload[k] = JSON.parse(el.value); } catch (err) { payload[k] = el.value; } }
+    else payload[k] = el.value;
+  });
+  window.szFetch('/settings/api/' + mk, { method: 'POST', body: JSON.stringify({ settings: payload }) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Error', 'error');
+      window.szToast('Saved ' + mk + ' settings');
+    });
+  return false;
+}
+
+document.getElementById('cf-create-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var f = e.target;
+  var opts = (f.options_csv.value || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  window.szFetch('/settings/api/custom-fields', {
+    method: 'POST',
+    body: JSON.stringify({
+      entity_type: f.entity_type.value,
+      label: f.label.value,
+      field_type: f.field_type.value,
+      options_json: opts,
+      is_required: f.is_required.checked
+    })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Error', 'error');
+      window.szToast('Custom field added');
+      location.href = '/settings?tab=custom-fields';
+    });
+});
+
+function toggleCF(id) {
+  window.szFetch('/settings/api/custom-fields/' + id + '/toggle', { method: 'POST', body: '{}' })
+    .then(function (r) { if (r.ok) location.href = '/settings?tab=custom-fields'; });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,14 @@
+.vendor/
+.env
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.log
+*.sqlite3
+sync_agent/queue.json
+backups/
+*.sql.gz
+.DS_Store

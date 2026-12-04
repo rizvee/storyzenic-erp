@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Not Found — {{ app_name }}{% endblock %}
+{% block page_title %}404 · NOT FOUND{% endblock %}
+{% block back_url %}/{% endblock %}
+{% block content %}
+<div class="br-card" style="max-width:520px;margin:40px auto;text-align:center;">
+  <h2 style="margin-top:0;">Page Not Found</h2>
+  <p style="color:var(--br-text-dim);">The requested page or record does not exist.</p>
+  <a href="/" class="br-btn br-btn-primary">Return to Command Center</a>
+</div>
+{% endblock %}

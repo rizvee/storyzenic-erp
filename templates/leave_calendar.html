@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Leave &amp; Holiday Calendar — {{ app_name }}{% endblock %}
+{% block page_title %}LEAVE &amp; HOLIDAY CALENDAR{% endblock %}
+{% block page_sub %}FRIDAY WEEKLY HOLIDAY · PUBLIC HOLIDAYS · SHIFT SWAPS{% endblock %}
+{% block back_url %}/attendance{% endblock %}
+
+{% block content %}
+<div class="br-card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  <form method="GET" action="/leave-calendar" style="display:flex;gap:8px;align-items:center;">
+    <input class="br-input" type="month" name="month" value="{{ month_key }}" style="width:auto;">
+    <button class="br-btn br-btn-primary" type="submit">Load Month</button>
+  </form>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <span class="br-badge warn">Friday Weekend</span>
+    <span class="br-badge accent">Holiday</span>
+    <span class="br-badge ok">Approved Leave</span>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:18px;">
+  {% for d in days %}
+  <div class="br-card" style="padding:12px;{{ 'border-color:rgba(245,158,11,.35);' if d.is_friday else '' }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="sz-tabular">{{ d.day }} {{ d.weekday }}</strong>
+      {% if d.is_friday %}<span class="br-badge warn">Weekend</span>{% endif %}
+    </div>
+    {% if d.holiday %}
+    <div class="br-badge accent" style="margin-top:6px;display:block;">{{ d.holiday.name }}</div>
+    {% endif %}
+    {% for lv in d.leaves %}
+    <div class="br-badge {{ 'ok' if lv.status == 'approved' else 'warn' }}" style="margin-top:6px;display:block;">
+      {{ lv.employee_name }} ({{ lv.leave_type }})
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+<div class="sz-grid-2">
+  <div class="br-card">
+    <h3 style="margin:0 0 12px;font-size:15px;">Request Shift Swap</h3>
+    <form id="swap-form" class="sz-form-grid">
+      <div class="sz-field"><label>Requester</label><select class="br-input" name="requester_id">{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Swap Partner</label><select class="br-input" name="target_employee_id"><option value="">Optional partner</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>
+      <div class="sz-field"><label>Date</label><input class="br-input" type="date" name="swap_date" required></div>
+      <div class="sz-field"><label>Target Shift</label><select class="br-input" name="target_shift_id">{% for s in shifts %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Reason</label><input class="br-input" name="reason" placeholder="Covering evening edit handoff"></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Submit Shift Swap</button></div>
+    </form>
+  </div>
+
+  <div class="br-card">
+    <h3 style="margin:0 0 12px;font-size:15px;">Shift Swap Queue (Dual-Control)</h3>
+    <div class="br-table-wrap">
+      <table class="br-table">
+        <thead><tr><th>Requester</th><th>Partner</th><th>Date</th><th>Shift</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for s in swaps %}
+          <tr>
+            <td>{{ s.requester_name }}</td>
+            <td>{{ s.target_name or '—' }}</td>
+            <td class="sz-tabular">{{ s.swap_date }}</td>
+            <td>{{ s.shift_name or 'Default' }}</td>
+            <td><span class="br-badge {{ 'ok' if s.status == 'approved' else ('danger' if s.status == 'rejected' else 'warn') }}">{{ s.status }}</span></td>
+            <td>
+              {% if s.status == 'pending' and s.creator_user_id != current_user.id %}
+              <button class="br-btn br-btn-success" style="padding:3px 8px;font-size:11px;" onclick="decideSwap({{ s.id }}, 'approved')">Approve</button>
+              <button class="br-btn br-btn-danger" style="padding:3px 8px;font-size:11px;" onclick="decideSwap({{ s.id }}, 'rejected')">Reject</button>
+              {% else %}
+              <span style="font-size:11px;color:var(--text-muted);">{{ 'Own Request' if s.status == 'pending' else 'Closed' }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="sz-empty">No shift swap requests yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById('swap-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/attendance/api/shift-swaps', {
+    method: 'POST',
+    body: JSON.stringify({
+      requester_id: Number(f.requester_id.value),
+      target_employee_id: f.target_employee_id.value ? Number(f.target_employee_id.value) : null,
+      swap_date: f.swap_date.value,
+      target_shift_id: Number(f.target_shift_id.value),
+      reason: f.reason.value
+    })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) { window.szToast('Shift swap requested'); location.reload(); }
+    else window.szToast(d.error || 'Failed', 'error');
+  });
+};
+function decideSwap(id, dec) {
+  window.szFetch('/attendance/api/shift-swaps/' + id + '/decide', { method: 'POST', body: JSON.stringify({ decision: dec }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { if (d.ok) location.reload(); else window.szToast(d.error || 'Denied', 'error'); });
+}
+</script>
+{% endblock %}

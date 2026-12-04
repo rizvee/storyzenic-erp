@@ -1,0 +1,363 @@
+{% extends "base.html" %}
+{% block title %}Integrations &amp; MCP Hub — {{ app_name }}{% endblock %}
+{% block page_title %}Integrations &amp; MCP Hub{% endblock %}
+{% block page_sub %}{{ connections | length }} Providers · Live OAuth2 Gateway · Fernet Vault · MCP JSON-RPC 2.0{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+{% if request.args.get('connected') %}
+<div class="br-card" style="margin-bottom:14px;border-color:var(--br-in);background:rgba(74,222,128,0.08);">
+  <strong style="color:var(--br-in);">Connected {{ request.args.get('connected') }} via OAuth2!</strong> Encrypted tokens stored in vault.
+</div>
+{% endif %}
+
+<div class="sz-tabs">
+  <button class="sz-tab active" data-tab="adapters">Provider Library ({{ connections | length }})</button>
+  <button class="sz-tab" data-tab="email-dns">Email DNS &amp; Telegram</button>
+  <button class="sz-tab" data-tab="plugins">Custom Plugins ({{ plugins | length }})</button>
+  <button class="sz-tab" data-tab="mcp">MCP Server &amp; Tokens ({{ mcp_tokens | length }})</button>
+  <button class="sz-tab" data-tab="logs">Event Log ({{ events | length }})</button>
+</div>
+
+<div class="sz-panel active" id="tab-adapters">
+  <div class="br-card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;" id="cat-filters">
+      <button class="br-btn br-btn-primary" type="button" onclick="filterCat('all', this)">All ({{ connections | length }})</button>
+      <button class="br-btn" type="button" onclick="filterCat('messaging', this)">Messaging</button>
+      <button class="br-btn" type="button" onclick="filterCat('email', this)">Email &amp; Cal</button>
+      <button class="br-btn" type="button" onclick="filterCat('storage', this)">Storage &amp; Video</button>
+      <button class="br-btn" type="button" onclick="filterCat('crm', this)">CRM &amp; Forms</button>
+      <button class="br-btn" type="button" onclick="filterCat('website', this)">Website</button>
+      <button class="br-btn" type="button" onclick="filterCat('finance', this)">Finance</button>
+      <button class="br-btn" type="button" onclick="filterCat('ai', this)">AI &amp; Docs</button>
+    </div>
+    <input class="br-input" id="prov-search" aria-label="Search integration providers" placeholder="Search 44 providers..." style="max-width:240px;" oninput="filterSearch(this.value)">
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;" id="prov-grid">
+    {% for c in connections %}
+    <div class="br-card prov-card" data-cat="{{ c.category }}" data-name="{{ (c.display_name ~ ' ' ~ c.provider ~ ' ' ~ c.category) | lower }}">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div>
+          <span class="br-badge accent">{{ c.category | upper }}</span>
+          <strong style="margin-left:6px;font-size:14px;">{{ c.display_name }}</strong>
+        </div>
+        <span class="br-badge {{ 'ok' if c.last_health_status == 'healthy' else ('warn' if c.is_enabled else '') }}">
+          {{ c.last_health_status | upper }}
+        </span>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">
+        Auth: <strong>{{ c.auth_mode or c.auth_type }}</strong> ·
+        {% if c.connected_account_label %}Account: <strong>{{ c.connected_account_label }}</strong> · {% endif %}
+        Secrets: <code>{{ c.secret_hint or 'Not stored' }}</code>
+      </div>
+
+      {% if c.auth_type == 'oauth2' %}
+      <div style="margin-bottom:10px;padding:10px;border-radius:10px;background:var(--bg-canvas);border:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span style="font-size:12px;color:var(--text-secondary);">Live Browser OAuth2</span>
+        <a class="br-btn br-btn-primary" style="height:30px;font-size:12px;" href="/integrations/oauth/{{ c.provider }}/start">Connect {{ c.display_name }}</a>
+      </div>
+      {% endif %}
+
+      <form onsubmit="return saveConn(event, '{{ c.provider }}')" class="sz-form-grid" style="gap:8px;">
+        {% for cf in c.config_fields %}
+        <div class="sz-field">
+          <label>{{ cf | replace('_', ' ') | title }}</label>
+          <input class="br-input" name="cfg_{{ cf }}" value="{{ (c.config_json or {}).get(cf, '') }}">
+        </div>
+        {% endfor %}
+        {% for sf in c.secret_fields %}
+        <div class="sz-field">
+          <label>{{ sf | replace('_', ' ') | title }} (Encrypted)</label>
+          <input class="br-input" type="password" name="sec_{{ sf }}" placeholder="Enter new to update">
+        </div>
+        {% endfor %}
+        <div style="grid-column:1/-1;display:flex;gap:12px;align-items:center;font-size:12px;">
+          <label><input type="checkbox" name="is_enabled" {{ 'checked' if c.is_enabled }}> Enabled</label>
+          <label><input type="checkbox" name="sandbox_mode" {{ 'checked' if c.sandbox_mode }}> Sandbox</label>
+        </div>
+        <div style="grid-column:1/-1;display:flex;gap:8px;">
+          <button class="br-btn br-btn-primary" type="submit">Save Encrypted</button>
+          <button class="br-btn" type="button" onclick="testConn('{{ c.provider }}')">Dry-Run Test</button>
+        </div>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-email-dns">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">SPF / DKIM / DMARC DNS Checker</h3>
+      <form id="dns-form" style="display:flex;gap:8px;margin-bottom:12px;">
+        <input class="br-input" name="domain" aria-label="Domain name" value="storyzenic.com" required>
+        <input class="br-input" name="dkim_selector" aria-label="DKIM selector" value="default" style="max-width:120px;">
+        <button class="br-btn br-btn-primary" type="submit">Inspect DNS</button>
+      </form>
+      <pre id="dns-out" style="font-size:12px;background:var(--bg-canvas);padding:12px;border-radius:8px;overflow:auto;">Run check to inspect SPF, DKIM, DMARC records.</pre>
+    </div>
+
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Telegram User Role Links &amp; Framer Replay</h3>
+      <form id="tg-link-form" class="sz-form-grid" style="margin-bottom:14px;">
+        <div class="sz-field"><label>ERP User</label><select class="br-input" name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} ({{ u.role_code }})</option>{% endfor %}</select></div>
+        <div class="sz-field"><label>Telegram User ID</label><input class="br-input" name="telegram_user_id" required placeholder="123456789"></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Bind Telegram ID</button></div>
+      </form>
+      <button class="br-btn" type="button" onclick="replayFramer()">Replay Sample Framer Webhook</button>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-plugins">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Register Allowlisted Micro-Plugin</h3>
+      <form id="plugin-form" class="sz-form-grid">
+        <div class="sz-field"><label>Plugin Name</label><input class="br-input" name="name" required placeholder="Daily SLA Risk Digest"></div>
+        <div class="sz-field">
+          <label>Allowlisted Handler</label>
+          <select class="br-input" name="handler_name">
+            {% for hk, hv in handlers.items() %}<option value="{{ hk }}">{{ hv.label }} ({{ hk }})</option>{% endfor %}
+          </select>
+        </div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><input class="br-input" name="description" placeholder="Collects SLA at-risk items safely"></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Register Plugin</button></div>
+      </form>
+    </div>
+
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Registered Plugins</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Name</th><th>Handler</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            {% for p in plugins %}
+            <tr>
+              <td><strong>{{ p.name }}</strong></td>
+              <td><code>{{ p.handler_name }}</code></td>
+              <td><span class="br-badge {{ 'ok' if p.is_enabled else '' }}">{{ 'Enabled' if p.is_enabled else 'Disabled' }}</span></td>
+              <td style="display:flex;gap:6px;">
+                <button class="br-btn" style="padding:3px 8px;font-size:11px;" onclick="togglePlugin({{ p.id }})">Toggle</button>
+                <button class="br-btn br-btn-primary" style="padding:3px 8px;font-size:11px;" onclick="runPlugin({{ p.id }})">Run</button>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="sz-empty">No plugins registered.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="br-card" style="margin-top:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+      <div>
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Agentic Workflow Bridge</span>
+        <h3 style="margin:6px 0 0;font-size:15px;">Frame.io Review · Slack Actions · Drive / Grok / Cursor MCP Tools</h3>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="br-btn" type="button" onclick="dryRunBridge('frameio')">Test Frame.io Webhook</button>
+        <button class="br-btn" type="button" onclick="dryRunBridge('slack')">Test Slack Action</button>
+        <button class="br-btn br-btn-primary" type="button" onclick="dryRunBridge('mcp')">Verify 13 MCP Tools</button>
+      </div>
+    </div>
+    <div style="font-size:12.5px;color:var(--text-secondary);">
+      Webhooks: <code>POST /api/v1/webhooks/review</code> · <code>POST /api/v1/webhooks/slack/actions</code> · MCP JSON-RPC 2.0: <code>POST /api/v1/mcp</code>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-mcp">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Issue Scoped MCP Token (<code>/api/v1/mcp</code>)</h3>
+      <form id="mcp-form" class="sz-form-grid">
+        <div class="sz-field"><label>Token Label</label><input class="br-input" name="label" required placeholder="Antigravity Workspace Agent"></div>
+        <div class="sz-field"><label>Bound User (RBAC)</label><select class="br-input" name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} ({{ u.role_code }})</option>{% endfor %}</select></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Generate MCP Token</button></div>
+      </form>
+      <div id="mcp-secret-box" style="margin-top:10px;font-size:12px;color:var(--brand-yellow);"></div>
+    </div>
+
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Active MCP Tokens</h3>
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Label</th><th>User</th><th>Prefix</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {% for t in mcp_tokens %}
+            <tr>
+              <td>{{ t.label }}</td>
+              <td>{{ t.user_name }} ({{ t.role_code }})</td>
+              <td><code>{{ t.token_prefix }}...</code></td>
+              <td><span class="br-badge {{ 'ok' if t.is_active else 'danger' }}">{{ 'Active' if t.is_active else 'Revoked' }}</span></td>
+              <td>{% if t.is_active %}<button class="br-btn br-btn-danger" style="padding:3px 8px;font-size:11px;" onclick="revokeMcp({{ t.id }})">Revoke</button>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="sz-empty">No MCP tokens issued yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="br-card" style="margin-top:16px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+      <div>
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Agentic Workflow Bridge</span>
+        <h3 style="margin:6px 0 0;font-size:15px;">Frame.io Review · Slack Actions · Drive / Grok / Cursor MCP Tools</h3>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="br-btn" type="button" onclick="dryRunBridge('frameio')">Test Frame.io Webhook</button>
+        <button class="br-btn" type="button" onclick="dryRunBridge('slack')">Test Slack Action</button>
+        <button class="br-btn br-btn-primary" type="button" onclick="dryRunBridge('mcp')">Verify 13 MCP Tools</button>
+      </div>
+    </div>
+    <div style="font-size:12.5px;color:var(--text-secondary);">
+      Webhooks: <code>POST /api/v1/webhooks/review</code> · <code>POST /api/v1/webhooks/slack/actions</code> · MCP JSON-RPC 2.0: <code>POST /api/v1/mcp</code>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-logs">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>ID</th><th>Provider</th><th>Event</th><th>Status</th><th>Payload</th><th>Time</th></tr></thead>
+      <tbody>
+        {% for ev in events %}
+        <tr>
+          <td>#{{ ev.id }}</td>
+          <td><code>{{ ev.provider }}</code></td>
+          <td>{{ ev.event_type }}</td>
+          <td><span class="br-badge {{ 'ok' if ev.status in ('sent','queued') else 'warn' }}">{{ ev.status }}</span></td>
+          <td><code style="font-size:11px;">{{ ev.payload_json }}</code></td>
+          <td>{{ ev.created_at | dhaka }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="sz-empty">No integration events recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+var activeCat = 'all', searchQ = '';
+function applyFilter() {
+  document.querySelectorAll('#prov-grid .prov-card').forEach(function (el) {
+    var okCat = activeCat === 'all' || el.dataset.cat === activeCat;
+    var okSearch = !searchQ || el.dataset.name.indexOf(searchQ) > -1;
+    el.style.display = (okCat && okSearch) ? '' : 'none';
+  });
+}
+function filterCat(cat, btn) {
+  activeCat = cat;
+  document.querySelectorAll('#cat-filters .br-btn').forEach(function (b) { b.classList.remove('br-btn-primary'); });
+  if (btn) btn.classList.add('br-btn-primary');
+  applyFilter();
+}
+function filterSearch(q) { searchQ = (q || '').trim().toLowerCase(); applyFilter(); }
+
+document.querySelectorAll('.sz-tab[data-tab]').forEach(function (t) {
+  t.onclick = function () {
+    document.querySelectorAll('.sz-tab[data-tab]').forEach(function (x) { x.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    t.classList.add('active');
+    document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+  };
+});
+
+function saveConn(e, provider) {
+  e.preventDefault();
+  var f = e.target;
+  var cfg = {}, sec = {};
+  Array.from(f.elements).forEach(function (el) {
+    if (!el.name) return;
+    if (el.name.indexOf('cfg_') === 0) cfg[el.name.slice(4)] = el.value;
+    else if (el.name.indexOf('sec_') === 0 && el.value.trim()) sec[el.name.slice(4)] = el.value.trim();
+  });
+  window.szFetch('/integrations/api/connections/' + provider, {
+    method: 'POST',
+    body: JSON.stringify({ is_enabled: f.is_enabled.checked, sandbox_mode: f.sandbox_mode.checked, config_json: cfg, secrets: sec })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) { window.szToast('Saved encrypted credentials for ' + provider); location.reload(); }
+    else window.szToast(d.error || 'Error', 'error');
+  });
+  return false;
+}
+
+function testConn(provider) {
+  window.szFetch('/integrations/api/connections/' + provider + '/test', { method: 'POST', body: JSON.stringify({ dry_run: true }) })
+    .then(function (r) { return r.json(); }).then(function (d) { window.szToast(d.health ? d.health.message : 'Tested'); });
+}
+
+document.getElementById('dns-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/integrations/api/email/dns-check', {
+    method: 'POST',
+    body: JSON.stringify({ domain: f.domain.value, dkim_selector: f.dkim_selector.value })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    document.getElementById('dns-out').textContent = JSON.stringify(d.dns, null, 2);
+  });
+};
+
+document.getElementById('tg-link-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/integrations/api/telegram-links', {
+    method: 'POST',
+    body: JSON.stringify({ user_id: Number(f.user_id.value), telegram_user_id: f.telegram_user_id.value })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) window.szToast('Telegram ID linked'); });
+};
+
+function replayFramer() {
+  window.szFetch('/integrations/api/framer/replay', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); }).then(function () { window.szToast('Framer replay logged'); });
+}
+
+document.getElementById('plugin-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/integrations/api/plugins', {
+    method: 'POST',
+    body: JSON.stringify({ name: f.name.value, handler_name: f.handler_name.value, description: f.description.value, is_enabled: true })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); else window.szToast(d.error || 'Blocked', 'error'); });
+};
+
+function togglePlugin(id) {
+  window.szFetch('/integrations/api/plugins/' + id + '/toggle', { method: 'POST', body: '{}' }).then(function () { location.reload(); });
+}
+
+function runPlugin(id) {
+  window.szFetch('/integrations/api/plugins/' + id + '/run', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); }).then(function (d) { window.szToast(d.ok ? 'Plugin executed cleanly' : (d.error || 'Blocked'), !d.ok); });
+}
+
+document.getElementById('mcp-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/integrations/api/mcp-tokens', {
+    method: 'POST',
+    body: JSON.stringify({ label: f.label.value, user_id: Number(f.user_id.value) })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) document.getElementById('mcp-secret-box').innerHTML = 'Copy token once: <code>' + window.szEsc(d.token) + '</code>';
+  });
+};
+
+function revokeMcp(id) {
+  window.szFetch('/integrations/api/mcp-tokens/' + id + '/revoke', { method: 'POST', body: '{}' }).then(function () { location.reload(); });
+}
+function dryRunBridge(bridge) {
+  window.szFetch('/integrations/api/webhooks/dry-run', { method: 'POST', body: JSON.stringify({ bridge: bridge }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { window.szToast(d.ok ? ('Verified ' + bridge.toUpperCase() + ' bridge') : 'Failed', !d.ok); });
+}
+</script>
+{% endblock %}

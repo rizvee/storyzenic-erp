@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Access Rules Matrix — {{ app_name }}{% endblock %}
+{% block page_title %}MODULE ACCESS MATRIX{% endblock %}
+{% block page_sub %}DESIGNATION RBAC · OWNER ONLY{% endblock %}
+{% block back_url %}/admin{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Server-Side Designation Rules</span>
+  <span style="font-size:12.5px;color:var(--text-secondary);">Changes save immediately and enforce both navigation and API permissions.</span>
+</div>
+<div class="br-table-wrap">
+  <table class="br-table">
+    <thead>
+      <tr id="ax-head"><th>Module</th></tr>
+    </thead>
+    <tbody id="ax-body"><tr><td>Loading access matrix…</td></tr></tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var e = window.szEsc || function (s) { return String(s == null ? '' : s); };
+  window.szFetch('/admin/api/access').then(function (r) { return r.json(); }).then(function (data) {
+    var head = document.getElementById('ax-head');
+    data.designations.forEach(function (d) {
+      var th = document.createElement('th');
+      th.textContent = d.name;
+      head.appendChild(th);
+    });
+
+    var body = document.getElementById('ax-body');
+    body.innerHTML = '';
+
+    data.modules.forEach(function (m) {
+      var tr = document.createElement('tr');
+      var td0 = document.createElement('td');
+      td0.innerHTML = '<strong>' + e(m.module_title) + '</strong><div style="font-size:11px;color:var(--text-muted);">' + e(m.module_group) + ' · ' + e(m.route_path) + '</div>';
+      tr.appendChild(td0);
+
+      data.designations.forEach(function (d) {
+        var td = document.createElement('td');
+        var r = data.rules.find(function (x) { return x.module_key === m.module_key && x.designation_id === d.id; }) || {};
+        var sel = document.createElement('select');
+        sel.className = 'br-select';
+        sel.innerHTML = '<option value="none">No access</option><option value="view">View only</option><option value="edit">View + Edit</option><option value="approve">Full (View/Edit/Approve)</option>';
+        sel.value = r.can_approve ? 'approve' : (r.can_edit ? 'edit' : (r.can_view ? 'view' : 'none'));
+        sel.onchange = function () {
+          var val = sel.value;
+          var payload = { designations: {} };
+          payload.designations[d.code] = {
+            can_view: val !== 'none',
+            can_create: val === 'edit' || val === 'approve',
+            can_edit: val === 'edit' || val === 'approve',
+            can_approve: val === 'approve'
+          };
+          window.szFetch('/admin/api/access/' + m.module_key, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          }).then(function (res) {
+            if (res.ok) window.szToast('Updated ' + m.module_title + ' for ' + d.name);
+            else window.szToast('Save failed', 'error');
+          });
+        };
+        td.appendChild(sel);
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  });
+});
+</script>
+{% endblock %}

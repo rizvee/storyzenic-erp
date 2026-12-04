@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Authorize {{ provider_meta.display_name }} — StoryZenic Digital</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/brand.css') }}">
+</head>
+<body class="sz-auth-shell" style="padding:28px 16px;">
+  <div class="br-card" style="max-width:460px;width:100%;">
+    <span class="sz-eyebrow">OAuth2 Gateway</span>
+    <h1 style="margin:10px 0 6px;font-size:20px;">Connect {{ provider_meta.display_name }}</h1>
+    <p style="font-size:13px;color:var(--text-secondary);">StoryZenic Digital ERP is requesting browser authorization for the following scopes:</p>
+    <ul style="font-size:12.5px;color:var(--text-primary);padding-left:18px;margin:10px 0 16px;">
+      {% for sc in scopes %}<li><code>{{ sc | trim }}</code></li>{% endfor %}
+    </ul>
+    <form method="POST" action="/integrations/oauth/gateway/{{ provider_meta.provider }}" style="display:flex;flex-direction:column;gap:10px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="state" value="{{ state }}">
+      <div class="sz-field">
+        <label for="account_label">Connected Workspace / Account Label</label>
+        <input class="br-input" id="account_label" name="account_label" value="{{ current_user.email }} ({{ provider_meta.display_name }})">
+      </div>
+      <div style="display:flex;gap:8px;margin-top:6px;">
+        <button class="br-btn br-btn-primary" type="submit" name="decision" value="allow">Authorize &amp; Connect</button>
+        <button class="br-btn br-btn-danger" type="submit" name="decision" value="deny">Cancel</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>

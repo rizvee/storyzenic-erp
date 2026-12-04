@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block title %}Master Calendar — {{ app_name }}{% endblock %}
+{% block page_title %}Master Studio Calendar{% endblock %}
+{% block page_sub %}ASIA/DHAKA (BST) · CROSS-MODULE SCHEDULE · ICS SYNC FEED{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="br-card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <button class="br-btn" type="button" onclick="navCal(-1)">← Prev</button>
+    <button class="br-btn br-btn-primary" type="button" onclick="goToday()">Today</button>
+    <button class="br-btn" type="button" onclick="navCal(1)">Next →</button>
+    <strong id="cal-period-label" style="font-size:16px;font-family:var(--font-display);margin-left:6px;">Schedule</strong>
+  </div>
+  <div class="sz-tabs" style="margin-bottom:0;border-bottom:0;padding-bottom:0;">
+    <button class="sz-tab active" type="button" data-view="month" onclick="setCalView('month', this)">Month Grid</button>
+    <button class="sz-tab" type="button" data-view="week" onclick="setCalView('week', this)">Week Grid</button>
+    <button class="sz-tab" type="button" data-view="day" onclick="setCalView('day', this)">Day Schedule</button>
+    <button class="sz-tab" type="button" data-view="agenda" onclick="setCalView('agenda', this)">Upcoming Agenda</button>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a class="br-btn" href="/calendar/export.ics">Export .ics</a>
+    <button class="br-btn" type="button" onclick="issueFeedUrl()">Sync Feed URL</button>
+    <button class="br-btn br-btn-primary" type="button" onclick="openEventModal()">+ New Event</button>
+  </div>
+</div>
+
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;" id="cal-layers">
+  <span style="font-size:11.5px;color:var(--text-muted);font-weight:700;">Layers:</span>
+  <label class="sz-mark-pill" style="cursor:pointer;"><input type="checkbox" class="cal-layer" value="studio" checked> Studio Events</label>
+  <label class="sz-mark-pill" style="cursor:pointer;"><input type="checkbox" class="cal-layer" value="production" checked> SLA Deadlines</label>
+  {% if can_crm_layer %}<label class="sz-mark-pill" style="cursor:pointer;"><input type="checkbox" class="cal-layer" value="crm" checked> CRM Follow-ups</label>{% endif %}
+  <label class="sz-mark-pill" style="cursor:pointer;"><input type="checkbox" class="cal-layer" value="assets" checked> Gear Bookings</label>
+  <label class="sz-mark-pill" style="cursor:pointer;"><input type="checkbox" class="cal-layer" value="people" checked> Leaves &amp; Holidays</label>
+  {% if can_finance_layer %}<label class="sz-mark-pill" style="cursor:pointer;"><input type="checkbox" class="cal-layer" value="finance" checked> Invoices &amp; Renewals</label>{% endif %}
+</div>
+
+<div id="cal-feed-box" class="br-card" style="display:none;margin-bottom:14px;border-color:var(--brand-yellow);"></div>
+
+<div class="br-card" style="padding:14px;">
+  <div id="cal-surface"></div>
+</div>
+
+<!-- Create Event Modal -->
+<div class="sz-modal-backdrop" id="cal-create-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Schedule Studio Event</h3>
+    <form id="cal-event-form" class="sz-form-grid">
+      <div class="sz-field" style="grid-column:1/-1;"><label>Event Title *</label><input class="br-input" name="title" required placeholder="Q4 Channel Strategy Shoot"></div>
+      <div class="sz-field"><label>Category</label>
+        <select class="br-select" name="category">
+          {% for ck, cl, clr in categories %}<option value="{{ ck }}">{{ cl }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sz-field"><label>Location / Meet Link</label><input class="br-input" name="location_or_link" placeholder="Google Meet / Studio Bay 1"></div>
+      <div class="sz-field"><label>Start (Local/ISO) *</label><input class="br-input" name="start_at" id="ev-start-in" type="datetime-local" required></div>
+      <div class="sz-field"><label>End (Local/ISO) *</label><input class="br-input" name="end_at" id="ev-end-in" type="datetime-local" required></div>
+      <div class="sz-field"><label>Linked Deliverable</label>
+        <select class="br-select" name="linked_entity_id" onchange="document.getElementById('ev-ltype').value = this.value ? 'deliverable' : ''">
+          <option value="">None</option>
+          {% for d in deliverables %}<option value="{{ d.id }}">{{ d.title }}</option>{% endfor %}
+        </select>
+        <input type="hidden" name="linked_entity_type" id="ev-ltype" value="">
+      </div>
+      <div class="sz-field" style="display:flex;align-items:center;padding-top:18px;">
+        <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="all_day"> All-day event</label>
+      </div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Notes</label><textarea class="br-textarea" name="notes" rows="2"></textarea></div>
+      <div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="br-btn" onclick="document.getElementById('cal-create-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Save Event</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Event Detail Drawer Modal -->
+<div class="sz-modal-backdrop" id="cal-detail-modal">
+  <div class="sz-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <span class="br-badge accent" id="cd-cat">EVENT</span>
+      <button type="button" class="br-btn" onclick="document.getElementById('cal-detail-modal').classList.remove('open')">Close</button>
+    </div>
+    <h3 id="cd-title" style="margin:4px 0 8px;">Event Title</h3>
+    <div id="cd-meta" style="font-size:13px;color:var(--text-secondary);line-height:1.6;margin-bottom:14px;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <a class="br-btn br-btn-primary" id="cd-open-src" href="#">Open Source Module →</a>
+      <button class="br-btn br-btn-danger" id="cd-del-btn" type="button" style="display:none;">Delete Event</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  var cursor = new Date();
+  var viewMode = 'month';
+  var cachedEvents = [];
+
+  function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function fmtTime(iso) {
+    try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(iso)); }
+    catch (e) { return ''; }
+  }
+
+  function activeLayers() {
+    return Array.from(document.querySelectorAll('.cal-layer:checked')).map(function (c) { return c.value; }).join(',');
+  }
+
+  function loadEvents() {
+    var s = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+    s.setDate(s.getDate() - 10);
+    var e = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+    e.setDate(e.getDate() + 14);
+    var url = '/calendar/api/events?start=' + encodeURIComponent(s.toISOString()) + '&end=' + encodeURIComponent(e.toISOString()) + '&layers=' + encodeURIComponent(activeLayers());
+    window.szFetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      cachedEvents = d.events || [];
+      renderCalendar();
+    });
+  }
+
+  function renderCalendar() {
+    var surf = document.getElementById('cal-surface');
+    var lbl = document.getElementById('cal-period-label');
+    if (viewMode === 'month') {
+      lbl.textContent = cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      var first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+      var start = new Date(first);
+      start.setDate(first.getDate() - first.getDay());
+      var html = '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;">';
+      ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].forEach(function (dn) {
+        html += '<div style="font-size:11px;font-weight:700;color:var(--text-muted);padding:4px 6px;">' + dn + '</div>';
+      });
+      for (var i = 0; i < 42; i++) {
+        var d = new Date(start); d.setDate(start.getDate() + i);
+        var key = isoDay(d);
+        var inMo = d.getMonth() === cursor.getMonth();
+        var dayEvs = cachedEvents.filter(function (ev) { return (ev.start || '').slice(0, 10) === key; });
+        html += '<div onclick="openEventModal(\'' + key + '\')" style="min-height:92px;padding:6px;border-radius:10px;border:1px solid var(--border-subtle);background:' + (inMo ? 'var(--bg-elevated)' : 'var(--bg-canvas)') + ';opacity:' + (inMo ? '1' : '.52') + ';cursor:pointer;display:flex;flex-direction:column;gap:4px;">' +
+          '<div style="font-size:11.5px;font-weight:700;color:' + (key === isoDay(new Date()) ? 'var(--brand-yellow)' : 'var(--text-secondary)') + ';">' + d.getDate() + '</div>' +
+          dayEvs.slice(0, 3).map(function (ev) {
+            return '<button type="button" onclick="event.stopPropagation();openDetailModal(\'' + ev.id + '\')" style="all:unset;cursor:pointer;font-size:10.5px;font-weight:600;padding:2px 5px;border-radius:5px;border-left:3px solid ' + window.szEsc(ev.color) + ';background:var(--bg-surface);color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + window.szEsc(ev.title) + '</button>';
+          }).join('') +
+          (dayEvs.length > 3 ? '<span style="font-size:10px;color:var(--text-muted);">+' + (dayEvs.length - 3) + ' more</span>' : '') +
+        '</div>';
+      }
+      surf.innerHTML = html + '</div>';
+    } else if (viewMode === 'week') {
+      var wStart = new Date(cursor); wStart.setDate(cursor.getDate() - cursor.getDay());
+      lbl.textContent = 'Week of ' + isoDay(wStart);
+      var cols = '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;">';
+      for (var w = 0; w < 7; w++) {
+        var wd = new Date(wStart); wd.setDate(wStart.getDate() + w);
+        var k = isoDay(wd);
+        var list = cachedEvents.filter(function (ev) { return (ev.start || '').slice(0, 10) === k; });
+        cols += '<div style="min-height:240px;padding:8px;border-radius:10px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">' +
+          '<div style="font-size:12px;font-weight:700;margin-bottom:8px;">' + wd.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' }) + '</div>' +
+          list.map(function (ev) {
+            return '<div onclick="openDetailModal(\'' + ev.id + '\')" style="cursor:pointer;padding:6px;margin-bottom:6px;border-radius:7px;border-left:3px solid ' + window.szEsc(ev.color) + ';background:var(--bg-surface);font-size:11.5px;"><strong>' + window.szEsc(ev.title) + '</strong><div style="font-size:10.5px;color:var(--text-muted);">' + fmtTime(ev.start) + '</div></div>';
+          }).join('') + '</div>';
+      }
+      surf.innerHTML = cols + '</div>';
+    } else if (viewMode === 'day') {
+      var dk = isoDay(cursor);
+      lbl.textContent = cursor.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+      var dList = cachedEvents.filter(function (ev) { return (ev.start || '').slice(0, 10) === dk; });
+      surf.innerHTML = dList.length ? dList.map(function (ev) {
+        return '<div onclick="openDetailModal(\'' + ev.id + '\')" class="br-card" style="margin-bottom:8px;cursor:pointer;border-left:4px solid ' + window.szEsc(ev.color) + ';display:flex;justify-content:space-between;align-items:center;">' +
+          '<div><strong>' + window.szEsc(ev.title) + '</strong><div style="font-size:12px;color:var(--text-secondary);">' + fmtTime(ev.start) + ' · ' + window.szEsc(ev.location) + '</div></div>' +
+          '<span class="br-badge">' + window.szEsc(ev.layer) + '</span></div>';
+      }).join('') : '<div class="sz-empty">No events scheduled on ' + dk + '. Click "+ New Event" to add one.</div>';
+    } else {
+      lbl.textContent = 'Upcoming Studio Agenda';
+      surf.innerHTML = cachedEvents.length ? cachedEvents.slice(0, 40).map(function (ev) {
+        return '<div onclick="openDetailModal(\'' + ev.id + '\')" class="br-card" style="margin-bottom:8px;cursor:pointer;border-left:4px solid ' + window.szEsc(ev.color) + ';display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+          '<div><strong>' + window.szEsc(ev.title) + '</strong><div style="font-size:12px;color:var(--text-secondary);">' + (ev.start || '').slice(0, 10) + ' · ' + fmtTime(ev.start) + ' · ' + window.szEsc(ev.location) + '</div></div>' +
+          '<span class="br-badge accent">' + window.szEsc(ev.category) + '</span></div>';
+      }).join('') : '<div class="sz-empty">No upcoming items in selected layers.</div>';
+    }
+  }
+
+  window.setCalView = function (v, btn) {
+    viewMode = v;
+    document.querySelectorAll('#cal-layers ~ * .sz-tab, .sz-tab[data-view]').forEach(function (b) { b.classList.remove('active'); });
+    if (btn) btn.classList.add('active');
+    renderCalendar();
+  };
+  window.navCal = function (dir) {
+    if (viewMode === 'month') cursor.setMonth(cursor.getMonth() + dir);
+    else if (viewMode === 'week') cursor.setDate(cursor.getDate() + 7 * dir);
+    else cursor.setDate(cursor.getDate() + dir);
+    loadEvents();
+  };
+  window.goToday = function () { cursor = new Date(); loadEvents(); };
+
+  window.openEventModal = function (dateStr) {
+    var base = dateStr || isoDay(new Date());
+    document.getElementById('ev-start-in').value = base + 'T11:00';
+    document.getElementById('ev-end-in').value = base + 'T12:00';
+    document.getElementById('cal-create-modal').classList.add('open');
+  };
+
+  window.openDetailModal = function (evId) {
+    var ev = cachedEvents.find(function (x) { return x.id === evId; });
+    if (!ev) return;
+    document.getElementById('cd-cat').textContent = (ev.layer + ' · ' + ev.category).toUpperCase();
+    document.getElementById('cd-title').textContent = ev.title;
+    document.getElementById('cd-meta').innerHTML = 'Start: <strong>' + window.szEsc(ev.start) + '</strong><br>Location: ' + window.szEsc(ev.location || 'Studio') + '<br>Notes: ' + window.szEsc(ev.notes || '—');
+    document.getElementById('cd-open-src').href = ev.source_url || '/';
+    var delBtn = document.getElementById('cd-del-btn');
+    if (ev.editable && ev.raw_id) {
+      delBtn.style.display = 'inline-flex';
+      delBtn.onclick = function () {
+        window.szFetch('/calendar/api/events/' + ev.raw_id + '/delete', { method: 'POST', body: '{}' }).then(function () {
+          document.getElementById('cal-detail-modal').classList.remove('open');
+          window.szToast('Event removed');
+          loadEvents();
+        });
+      };
+    } else {
+      delBtn.style.display = 'none';
+    }
+    document.getElementById('cal-detail-modal').classList.add('open');
+  };
+
+  window.issueFeedUrl = function () {
+    window.szFetch('/calendar/api/feed-token', { method: 'POST', body: '{}' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.ok) {
+        var box = document.getElementById('cal-feed-box');
+        box.style.display = 'block';
+        box.innerHTML = '<strong>External Calendar Feed (.ics):</strong> <code>' + window.szEsc(location.origin + d.feed_url) + '</code>';
+      }
+    });
+  };
+
+  document.getElementById('cal-event-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = {};
+    new FormData(e.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
+    body.all_day = !!e.target.all_day.checked;
+    window.szFetch('/calendar/api/events', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) return window.szToast(res.j.error || 'Error', 'error');
+        document.getElementById('cal-create-modal').classList.remove('open');
+        window.szToast('Event scheduled');
+        loadEvents();
+      });
+  });
+
+  document.querySelectorAll('.cal-layer').forEach(function (cb) { cb.addEventListener('change', loadEvents); });
+  loadEvents();
+  if (location.search.indexOf('new=1') > -1) openEventModal();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ settings.default_theme or 'dark' }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ settings.seo_title or 'StoryZenic Digital — Video Post-Production Studio' }}</title>
+  <meta name="description" content="{{ settings.seo_description or 'High-retention editing for creators and brands.' }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/favicon.svg') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <style>
+    :root {
+      --site-bg: {{ settings.style_json.bg_canvas }};
+      --site-surface: {{ settings.style_json.bg_surface }};
+      --site-yellow: {{ settings.style_json.accent_yellow }};
+      --site-radius: {{ settings.style_json.radius_px }}px;
+      --site-scale: {{ settings.style_json.type_scale }};
+      --site-blur: {{ settings.style_json.glass_blur_px }}px;
+      --site-text: #f5f6f8;
+      --site-muted: #9aa3b2;
+      --site-border: rgba(255,255,255,0.09);
+      --anim-dur: {{ settings.animation_json.duration_ms }}ms;
+      --anim-del: {{ settings.animation_json.delay_ms }}ms;
+      --anim-ease: {{ settings.animation_json.easing }};
+      --glow-alpha: {{ settings.animation_json.glow_intensity }};
+      --grad-angle: {{ settings.animation_json.gradient_angle }}deg;
+    }
+    html[data-theme="light"] {
+      --site-bg: #f6f8fb;
+      --site-surface: #ffffff;
+      --site-yellow: {{ settings.style_json.accent_light or '#8f7200' }};
+      --site-text: #11161f;
+      --site-muted: #525e70;
+      --site-border: rgba(17,22,31,0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, sans-serif;
+      background: var(--site-bg);
+      color: var(--site-text);
+      font-size: calc(15px * var(--site-scale));
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+    h1, h2, h3 { font-family: 'Space Grotesk', 'Inter', sans-serif; margin: 0; letter-spacing: -0.02em; }
+    .site-sunray {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(700px 420px at 80% 10%, rgba(255,243,62,calc(var(--glow-alpha) * 0.25)), transparent 70%),
+                  linear-gradient(var(--grad-angle), rgba(255,243,62,calc(var(--glow-alpha) * 0.08)), transparent 55%);
+      z-index: 0;
+    }
+    .site-nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(var(--site-blur));
+      background: rgba(3,4,6,0.75);
+      border-bottom: 1px solid var(--site-border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    html[data-theme="light"] .site-nav { background: rgba(246,248,251,0.86); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 52px 24px; position: relative; z-index: 1; }
+    .card {
+      background: var(--site-surface);
+      border: 1px solid var(--site-border);
+      border-radius: var(--site-radius);
+      padding: 20px;
+      transition: border-color 180ms ease;
+    }
+    .card:hover { border-color: var(--site-yellow); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .btn-primary {
+      display: inline-block;
+      background: var(--site-yellow);
+      color: #090b0f;
+      font-weight: 700;
+      padding: 11px 20px;
+      border-radius: 999px;
+      border: none;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .sz-reveal[data-preset="fade-up"] { animation: szFadeUp var(--anim-dur) var(--anim-ease) var(--anim-del) both; }
+    .sz-reveal[data-preset="slide-in"] { animation: szSlideIn var(--anim-dur) var(--anim-ease) var(--anim-del) both; }
+    .sz-reveal[data-preset="scale-reveal"] { animation: szScaleIn var(--anim-dur) var(--anim-ease) var(--anim-del) both; }
+    .sz-reveal[data-preset="none"] { opacity: 1; transform: none; }
+    @keyframes szFadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+    @keyframes szSlideIn { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: none; } }
+    @keyframes szScaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) {
+      .sz-reveal { opacity: 1 !important; transform: none !important; animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="site-sunray"></div>
+  <header class="site-nav">
+    <a href="/site" style="display:flex;align-items:center;text-decoration:none;">
+      <img src="{{ url_for('static', filename='brand/story-zenic-lockup-dark.svg') }}" alt="StoryZenic Digital" style="height:28px;">
+    </a>
+    <nav style="display:flex;gap:18px;align-items:center;font-size:13.5px;">
+      <a href="#portfolio" style="color:var(--site-muted);text-decoration:none;">Portfolio</a>
+      <a href="#creators" style="color:var(--site-muted);text-decoration:none;">Creators</a>
+      <a href="#services" style="color:var(--site-muted);text-decoration:none;">Services</a>
+      <a href="#contact" class="btn-primary" style="padding:8px 16px;font-size:13px;">{{ settings.primary_cta_label or 'Book a Call' }}</a>
+    </nav>
+  </header>
+
+  {% if is_preview %}
+  <div style="background:var(--site-yellow);color:#090b0f;text-align:center;font-size:12px;font-weight:700;padding:6px;">DRAFT CANVAS PREVIEW MODE</div>
+  {% elif settings.announcement_banner %}
+  <div id="site-banner" style="background:rgba(255,243,62,0.12);border-bottom:1px solid var(--site-border);text-align:center;font-size:12.5px;padding:8px;">{{ settings.announcement_banner }}</div>
+  {% endif %}
+
+  <main id="site-sections">
+    {% for sec in settings.sections_json %}
+      {% if sec.enabled %}
+        {% if sec.type == 'hero' %}
+        <section class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}" style="padding-top:68px;padding-bottom:44px;text-align:center;">
+          <span id="hero-eyebrow" style="display:inline-block;padding:4px 12px;border-radius:999px;border:1px solid var(--site-border);font-size:11px;font-weight:700;color:var(--site-yellow);letter-spacing:0.12em;">{{ settings.hero_eyebrow }}</span>
+          <h1 id="hero-headline" style="font-size:clamp(34px, 5vw, 56px);margin:16px auto 12px;max-width:780px;line-height:1.08;">{{ settings.hero_headline or sec.title }}</h1>
+          <p id="hero-sub" style="color:var(--site-muted);max-width:600px;margin:0 auto 24px;">{{ settings.hero_subheadline or sec.subtitle }}</p>
+          <a href="#contact" class="btn-primary">{{ settings.primary_cta_label or 'Book a Discovery Call' }}</a>
+        </section>
+
+        {% elif sec.type == 'metrics' %}
+        <section class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <div class="grid">
+            {% for m in settings.studio_metrics_json or [] %}
+            <div class="card">
+              <div style="font-size:28px;font-weight:700;color:var(--site-yellow);font-variant-numeric:tabular-nums;">{{ m.value }}{{ m.suffix }}</div>
+              <div style="font-weight:700;margin-top:4px;">{{ m.label }}</div>
+              <div style="font-size:12.5px;color:var(--site-muted);">{{ m.detail }}</div>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        {% elif sec.type == 'portfolio' %}
+        <section id="portfolio" class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <h2 style="font-size:28px;margin-bottom:6px;">{{ sec.title }}</h2>
+          <p style="color:var(--site-muted);margin:0 0 22px;">{{ sec.subtitle }}</p>
+          <div class="grid">
+            {% for p in projects %}
+            <div class="card">
+              <img src="{{ p.thumbnail_url or url_for('static', filename='site/video/storyzenic-reel-poster.jpg') }}" alt="{{ p.title }}" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin-bottom:12px;">
+              <div style="font-size:11.5px;color:var(--site-yellow);font-weight:700;">{{ p.category | upper }} · {{ p.views_label or p.subscribers }}</div>
+              <h3 style="font-size:16px;margin:6px 0;">{{ p.title }}</h3>
+              <p style="font-size:13px;color:var(--site-muted);margin:0;">{{ p.summary }}</p>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        {% elif sec.type == 'creators' %}
+        <section id="creators" class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <h2 style="font-size:28px;margin-bottom:6px;">{{ sec.title }}</h2>
+          <p style="color:var(--site-muted);margin:0 0 22px;">{{ sec.subtitle }}</p>
+          <div class="grid">
+            {% for c in creators %}
+            {% set handle_key = c.handle | replace('@','') | lower | replace('steakandbuttergal','steak') | replace('mikeobrienmedia','mikeobrien') | replace('thebloodpressuredoc','bpdoc') | replace('financiallypowerful','kimberly') %}
+            <div class="card" style="display:flex;gap:12px;align-items:center;">
+              <img src="{{ url_for('static', filename='brand/favicon.svg') if (c.is_anonymous or c.handle == 'stealth-partner') else url_for('static', filename='site/creators/' ~ handle_key ~ '.jpg') }}" alt="{{ c.name }}" style="width:48px;height:48px;border-radius:999px;object-fit:cover;flex:none;">
+              <div>
+                <strong>{{ c.name }}</strong>
+                <div style="font-size:12px;color:var(--site-yellow);">{{ c.metric }} {{ c.metric_label }} · {{ c.niche }}</div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        {% elif sec.type == 'services' %}
+        <section id="services" class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <h2 style="font-size:28px;margin-bottom:6px;">{{ sec.title }}</h2>
+          <p style="color:var(--site-muted);margin:0 0 22px;">{{ sec.subtitle }}</p>
+          <div class="grid">
+            {% for sv in services %}
+            <div class="card">
+              <div style="font-size:12px;color:var(--site-yellow);font-weight:700;">{{ sv.price_label }} · {{ sv.turnaround_label }}</div>
+              <h3 style="font-size:18px;margin:6px 0;">{{ sv.title }}</h3>
+              <p style="font-size:13px;color:var(--site-muted);">{{ sv.tagline }}</p>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        {% elif sec.type == 'testimonials' %}
+        <section class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <h2 style="font-size:28px;margin-bottom:16px;">{{ sec.title }}</h2>
+          <div class="grid">
+            {% for t in testimonials %}
+            <div class="card">
+              <p style="margin:0 0 10px;">"{{ t.quote }}"</p>
+              <strong style="font-size:13px;">{{ t.author_name }}</strong> <span style="font-size:12px;color:var(--site-muted);">· {{ t.company_or_channel }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        {% elif sec.type == 'cta' %}
+        <section id="contact" class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <div class="card" style="max-width:680px;margin:0 auto;">
+            <h2 style="font-size:26px;margin-bottom:6px;">{{ sec.title }}</h2>
+            <p style="color:var(--site-muted);margin:0 0 16px;">{{ sec.subtitle }}</p>
+            <form id="site-contact-form" style="display:grid;gap:10px;">
+              <input name="name" required aria-label="Your Name" placeholder="Your Name" style="padding:10px 12px;border-radius:8px;border:1px solid var(--site-border);background:var(--site-bg);color:var(--site-text);">
+              <input name="email" type="email" required aria-label="Work Email" placeholder="Work Email" style="padding:10px 12px;border-radius:8px;border:1px solid var(--site-border);background:var(--site-bg);color:var(--site-text);">
+              <input name="projectType" aria-label="Project Type" placeholder="YouTube Retainer / Shorts / VSL" style="padding:10px 12px;border-radius:8px;border:1px solid var(--site-border);background:var(--site-bg);color:var(--site-text);">
+              <textarea name="brief" rows="3" required aria-label="Project Brief" placeholder="Tell us about your channel, weekly cadence, and timeline..." style="padding:10px 12px;border-radius:8px;border:1px solid var(--site-border);background:var(--site-bg);color:var(--site-text);"></textarea>
+              <button class="btn-primary" type="submit">Send Inquiry</button>
+              <div id="site-contact-msg" style="font-size:13px;"></div>
+            </form>
+          </div>
+        </section>
+
+        {% elif sec.type == 'footer' %}
+        <footer class="wrap" data-sec="{{ sec.id }}" style="border-top:1px solid var(--site-border);text-align:center;font-size:12.5px;color:var(--site-muted);padding-top:24px;padding-bottom:32px;">
+          <strong>{{ sec.title }}</strong> · {{ sec.subtitle }} · {{ settings.contact_email }}
+        </footer>
+        {% else %}
+        <section class="wrap sz-reveal" data-sec="{{ sec.id }}" data-preset="{{ settings.animation_json.reveal_preset }}">
+          <div class="card"><h2>{{ sec.title }}</h2><p style="color:var(--site-muted);margin:6px 0 0;">{{ sec.subtitle }}</p></div>
+        </section>
+        {% endif %}
+      {% endif %}
+    {% endfor %}
+  </main>
+
+  <script>
+  (function () {
+    var obs = ('IntersectionObserver' in window) ? new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) e.target.classList.add('in'); });
+    }, { threshold: 0.08 }) : null;
+    document.querySelectorAll('.sz-reveal').forEach(function (el) {
+      if (obs) obs.observe(el); else el.classList.add('in');
+    });
+
+    window.addEventListener('message', function (ev) {
+      if (!ev.data || ev.data.type !== 'sz_canvas_sync') return;
+      var st = ev.data.state || {};
+      var r = document.documentElement;
+      r.setAttribute('data-theme', st.default_theme || 'dark');
+      if (st.style_json) {
+        r.style.setProperty('--site-bg', st.style_json.bg_canvas);
+        r.style.setProperty('--site-surface', st.style_json.bg_surface);
+        r.style.setProperty('--site-yellow', st.style_json.accent_yellow);
+        r.style.setProperty('--site-radius', st.style_json.radius_px + 'px');
+        r.style.setProperty('--site-scale', st.style_json.type_scale);
+        r.style.setProperty('--site-blur', st.style_json.glass_blur_px + 'px');
+      }
+      if (st.animation_json) {
+        r.style.setProperty('--anim-dur', st.animation_json.duration_ms + 'ms');
+        r.style.setProperty('--anim-del', st.animation_json.delay_ms + 'ms');
+        r.style.setProperty('--anim-ease', st.animation_json.easing);
+        r.style.setProperty('--glow-alpha', st.animation_json.glow_intensity);
+        r.style.setProperty('--grad-angle', st.animation_json.gradient_angle + 'deg');
+        document.querySelectorAll('.sz-reveal').forEach(function (el) {
+          el.setAttribute('data-preset', st.animation_json.reveal_preset);
+          el.classList.add('in');
+        });
+      }
+      var eb = document.getElementById('hero-eyebrow'); if (eb && st.hero_eyebrow) eb.textContent = st.hero_eyebrow;
+      var hl = document.getElementById('hero-headline'); if (hl && st.hero_headline) hl.textContent = st.hero_headline;
+      var hs = document.getElementById('hero-sub'); if (hs && st.hero_subheadline !== undefined) hs.textContent = st.hero_subheadline;
+      var container = document.getElementById('site-sections');
+      if (container && Array.isArray(st.sections_json)) {
+        st.sections_json.forEach(function (s) {
+          var node = container.querySelector('[data-sec="' + s.id + '"]');
+          if (!node) return;
+          node.style.display = s.enabled ? '' : 'none';
+          container.appendChild(node);
+        });
+      }
+    });
+
+    var form = document.getElementById('site-contact-form');
+    if (form) {
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var body = {};
+        new FormData(form).forEach(function (v, k) { body[k] = v; });
+        fetch('/api/public/v1/website/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          var msg = document.getElementById('site-contact-msg');
+          if (d.ok) { form.reset(); msg.style.color = 'var(--site-yellow)'; msg.textContent = 'Inquiry received. Our producer team will reply shortly.'; }
+          else { msg.style.color = '#f87171'; msg.textContent = d.error || 'Please check your input.'; }
+        });
+      };
+    }
+  })();
+  </script>
+</body>
+</html>

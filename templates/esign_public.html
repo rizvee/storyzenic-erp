@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>E-Sign Approval — StoryZenic Digital</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/brand.css') }}">
+</head>
+<body class="sz-auth-shell" style="padding:28px 16px;">
+  <div class="br-card" style="max-width:680px;width:100%;position:relative;z-index:1;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <img src="{{ url_for('static', filename='brand/story-zenic-lockup-dark.svg') }}" alt="StoryZenic Digital" style="height:28px;">
+      <span class="br-badge {{ 'ok' if esign.status == 'signed' else ('danger' if esign.status in ('declined','expired') else 'accent') }}">
+        {{ esign.status | upper }}
+      </span>
+    </div>
+    <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Auditable Commercial E-Sign</span>
+    <h1 style="margin:10px 0 4px;font-size:22px;">{{ esign.title }}</h1>
+    <p style="font-size:13px;color:var(--text-secondary);">Recipient: <strong>{{ esign.recipient_name or 'Client Representative' }}</strong> ({{ esign.recipient_email }})</p>
+
+    <div class="br-card" style="background:var(--bg-canvas);margin:16px 0;padding:14px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">Commercial Snapshot</div>
+      <div style="font-size:13px;line-height:1.8;color:var(--text-secondary);">
+        {% for k, v in (esign.snapshot_json or {}).items() %}
+          {% if k != 'line_items' %}
+          <div><strong style="color:var(--text-primary);">{{ k | replace('_', ' ') | title }}:</strong> {{ v }}</div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="br-badge danger" style="display:block;padding:10px 12px;margin-bottom:12px;">{{ error }}</div>
+    {% endif %}
+
+    {% if esign.status == 'signed' %}
+    <div class="br-card" style="border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.06);">
+      <strong style="color:var(--ok);">Signed &amp; Locked</strong>
+      <div style="font-size:12.5px;color:var(--text-secondary);margin-top:6px;">
+        Signer: <strong>{{ esign.signer_name }}</strong> · IP: <code>{{ esign.signer_ip }}</code> · Signed At: {{ esign.signed_at | dhaka }}
+      </div>
+    </div>
+    {% elif esign.status == 'pending' %}
+    <form method="POST" action="/sign/{{ esign.token }}" class="sz-form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="sz-field" style="grid-column:1/-1;">
+        <label>Full Legal Name (Typed Signature)</label>
+        <input class="br-input" name="signer_name" required placeholder="Alex Mercer">
+      </div>
+      <div class="sz-field" style="grid-column:1/-1;">
+        <label>Notes (Optional)</label>
+        <input class="br-input" name="signature_note" placeholder="Approved to proceed with kickoff">
+      </div>
+      <div style="grid-column:1/-1;display:flex;gap:10px;margin-top:6px;">
+        <button class="br-btn br-btn-primary" type="submit" name="decision" value="signed">Approve &amp; Sign Electronically</button>
+        <button class="br-btn br-btn-danger" type="submit" name="decision" value="declined">Decline</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ doc_type }} Print View — StoryZenic Digital</title>
+  <style>
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 32px; background: #f3f5f8; color: #11161f; }
+    .brand, h1, h2, .tot { font-family: 'Space Grotesk', 'Inter', sans-serif; }
+    .sheet { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #dce1e8; border-radius: 12px; padding: 34px; box-shadow: 0 10px 30px rgba(0,0,0,.06); }
+    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #fff33e; padding-bottom: 16px; margin-bottom: 24px; }
+    .brand { font-size: 20px; font-weight: 800; letter-spacing: .04em; }
+    .sub { font-size: 12px; color: #5b6574; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid #e5e9f0; font-size: 13px; text-align: left; font-variant-numeric: tabular-nums; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #5b6574; }
+    .num { text-align: right; }
+    .tot { font-size: 16px; font-weight: 800; }
+    .toolbar { max-width: 820px; margin: 0 auto 14px; display: flex; justify-content: flex-end; gap: 10px; }
+    .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid #c6cdd7; background: #fff; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; color: #11161f; }
+    .btn-primary { background: #11161f; color: #fff33e; border-color: #11161f; }
+    @media print { body { background: #fff; padding: 0; } .toolbar { display: none; } .sheet { border: none; box-shadow: none; padding: 12px; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    {% if doc_type == 'Invoice' %}
+    <a class="btn" href="/pdf/invoice/{{ invoice.id }}.pdf">Download PDF</a>
+    {% elif doc_type == 'Proposal' %}
+    <a class="btn" href="/pdf/proposal/{{ proposal.id }}.pdf">Download PDF</a>
+    {% elif doc_type == 'Payslip' %}
+    <a class="btn" href="/pdf/payslip/{{ payslip.id }}.pdf">Download PDF</a>
+    {% endif %}
+    <button class="btn btn-primary" onclick="window.print()">Print Document</button>
+  </div>
+  <div class="sheet">
+    <div class="hdr">
+      <div>
+        <div class="brand">STORYZENIC DIGITAL</div>
+        <div class="sub">Creative Agency &amp; Post-Production Studio · Dhaka / Global</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:15px;font-weight:700;">{{ doc_type | upper }}</div>
+        <div class="sub">Generated from StoryZenic ERP</div>
+      </div>
+    </div>
+
+    {% if doc_type == 'Invoice' %}
+    <div style="display:flex;justify-content:space-between;font-size:13px;line-height:1.7;">
+      <div><strong>Bill To:</strong> {{ client_rec.company_name }}<br>{{ client_rec.primary_email }}</div>
+      <div style="text-align:right;"><strong>{{ invoice.invoice_number }}</strong><br>Issue: {{ invoice.issue_date }} · Due: {{ invoice.due_date }}<br>Status: {{ invoice.status | upper }}</div>
+    </div>
+    <table>
+      <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit</th><th class="num">Total ({{ invoice.currency }})</th></tr></thead>
+      <tbody>
+        {% for l in lines %}
+        <tr><td>{{ l.description }}</td><td class="num">{{ l.qty }}</td><td class="num">{{ l.unit_price }}</td><td class="num">{{ l.line_total }}</td></tr>
+        {% else %}
+        <tr><td>{{ invoice.milestone_type | replace('_', ' ') | title }} Billing</td><td class="num">1</td><td class="num">{{ invoice.total_amount }}</td><td class="num">{{ invoice.total_amount }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="num tot" style="margin-top:16px;">Total: {{ invoice.currency }} {{ invoice.total_amount }} ({{ invoice.total_bdt_invoice_date }} BDT)</p>
+
+    {% elif doc_type == 'Proposal' %}
+    <div style="display:flex;justify-content:space-between;font-size:13px;line-height:1.7;">
+      <div><strong>Prepared For:</strong> {{ lead.brand_name or lead.lead_name }}<br>{{ lead.contact_email }}</div>
+      <div style="text-align:right;"><strong>{{ proposal.title }}</strong><br>SLA: {{ proposal.sla_turnaround_hours }}h · Revisions: {{ proposal.included_revisions }}<br>Deposit: {{ proposal.deposit_percent }}%</div>
+    </div>
+    <table>
+      <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit ({{ proposal.currency }})</th></tr></thead>
+      <tbody>
+        {% for it in items %}
+        <tr><td>{{ it.description }}</td><td class="num">{{ it.qty }}</td><td class="num">{{ it.unit_price }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="num tot" style="margin-top:16px;">Total: {{ proposal.currency }} {{ proposal.total_amount }}</p>
+
+    {% elif doc_type == 'Payslip' %}
+    <div style="display:flex;justify-content:space-between;font-size:13px;line-height:1.7;">
+      <div><strong>{{ employee.full_name }}</strong> ({{ employee.employee_code }})<br>{{ employee.department }} · {{ employee.employment_type }}</div>
+      <div style="text-align:right;"><strong>Month: {{ payslip.month_key }}</strong><br>Run Date: {{ run.run_date }}<br>Bank/Wallet: {{ employee.bank_name or employee.wallet_provider or 'On file' }}</div>
+    </div>
+    <table>
+      <thead><tr><th>Category</th><th>Description</th><th class="num">Amount (BDT)</th></tr></thead>
+      <tbody>
+        {% for ln in (payslip.snapshot_json or {}).get('lines', []) %}
+        <tr><td>{{ ln.kind | upper }}</td><td>{{ ln.description }}</td><td class="num">{{ ln.amount_bdt }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="num tot" style="margin-top:16px;">Gross: {{ payslip.gross_bdt }} · Deductions: {{ payslip.deductions_bdt }} · Net: {{ payslip.net_bdt }} BDT</p>
+    {% endif %}
+  </div>
+</body>
+</html>

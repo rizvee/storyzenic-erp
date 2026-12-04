@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Admin &amp; Approvals — {{ app_name }}{% endblock %}
+{% block page_title %}ADMIN &amp; APPROVALS{% endblock %}
+{% block page_sub %}DUAL-CONTROL · PEOPLE · SETTINGS · ADAPTERS{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs">
+  <button class="sz-tab active" data-tab="profile">My Profile &amp; Bank</button>
+  {% if current_user.designation_code in ['owner', 'pm', 'accounts'] %}
+  <button class="sz-tab" data-tab="approvals">Pending Approvals ({{ approvals | length }})</button>
+  <button class="sz-tab" data-tab="directory">Team Directory ({{ employees | length }})</button>
+  {% endif %}
+  {% if current_user.designation_code in ['owner', 'accounts'] %}
+  <button class="sz-tab" data-tab="settings">Office &amp; Policy Settings</button>
+  {% endif %}
+  {% if current_user.designation_code == 'owner' %}
+  <a class="br-btn" href="/automations" style="margin-left:auto;">Workflow Automations</a>
+  <a class="br-btn br-btn-primary" href="/admin/access">Access Rules Matrix</a>
+  {% endif %}
+</div>
+
+<div class="sz-panel active" id="tab-profile">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <span class="sz-eyebrow" style="margin-bottom:10px;"><span class="sz-eyebrow-dot"></span>Identity &amp; Role</span>
+      <p style="font-size:14px;color:var(--text-secondary);margin-top:8px;">
+        <strong style="color:var(--text-primary);">{{ current_user.full_name }}</strong> · {{ current_user.email }}<br>
+        Designation: <span class="br-badge accent" style="margin-top:6px;">{{ current_user.designation_name }}</span>
+      </p>
+      {% if my_emp %}
+      <div style="font-size:13px;line-height:1.9;margin-top:12px;color:var(--text-secondary);">
+        <div>Employee Code: <strong style="color:var(--text-primary);">{{ my_emp.employee_code }}</strong></div>
+        <div>Department: <strong style="color:var(--text-primary);">{{ my_emp.department }}</strong> ({{ my_emp.employment_type }})</div>
+        <div>Attendance Mode: <strong style="color:var(--text-primary);">{{ my_emp.attendance_mode }}</strong> · Device ID: <strong style="color:var(--text-primary);">{{ my_emp.device_user_id or 'Unmapped' }}</strong></div>
+        <div>Weekly Capacity: <strong style="color:var(--text-primary);">{{ my_emp.weekly_capacity_hours }}h</strong></div>
+      </div>
+      {% endif %}
+
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-subtle);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">Optional AI Gateway Adapters (Disabled by Default)</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="sz-mark-pill"><img class="sz-mark" src="{{ url_for('static', filename='img/marks/gemini.svg') }}" alt="">Gemini</span>
+          <span class="sz-mark-pill"><img class="sz-mark" src="{{ url_for('static', filename='img/marks/claude.svg') }}" alt="">Claude</span>
+          <span class="sz-mark-pill"><img class="sz-mark" src="{{ url_for('static', filename='img/marks/grok.svg') }}" alt="">Grok</span>
+          <span class="sz-mark-pill"><img class="sz-mark" src="{{ url_for('static', filename='img/marks/chatgpt.svg') }}" alt="">OpenAI</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="br-card">
+      <span class="sz-eyebrow" style="margin-bottom:10px;"><span class="sz-eyebrow-dot"></span>Dual-Control Bank Request</span>
+      <p style="font-size:12px;color:var(--text-secondary);margin:6px 0 14px;">
+        Bank updates require approval from a different user (<code>creator_id != approver_id</code>).
+      </p>
+      <form id="bank-change-form" class="sz-form-grid">
+        <div class="sz-field"><label>Bank Name</label><input class="br-input" name="bank_name" value="{{ my_emp.bank_name if my_emp else '' }}"></div>
+        <div class="sz-field"><label>Account Name</label><input class="br-input" name="bank_account_name" value="{{ my_emp.bank_account_name if my_emp else '' }}"></div>
+        <div class="sz-field"><label>Account Number</label><input class="br-input" name="bank_account_number" placeholder="••••{{ my_emp.bank_account_number[-4:] if my_emp and my_emp.bank_account_number else '' }}"></div>
+        <div class="sz-field"><label>Wallet Provider (bKash/Wise/Payoneer)</label><input class="br-input" name="wallet_provider" value="{{ my_emp.wallet_provider if my_emp else '' }}"></div>
+        <div class="sz-field"><label>Wallet Number / Email</label><input class="br-input" name="wallet_number" value="{{ my_emp.wallet_number if my_emp else '' }}"></div>
+        <div class="sz-field"><label>Reason</label><input class="br-input" name="reason" required placeholder="Updated payout account"></div>
+        <div style="grid-column:1/-1;margin-top:6px;">
+          <button class="br-btn br-btn-primary" type="submit">Submit for Approval</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if current_user.designation_code in ['owner', 'pm', 'accounts'] %}
+<div class="sz-panel" id="tab-approvals">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>ID</th><th>Entity</th><th>Action</th><th>Creator</th><th>Reason</th><th>Created</th><th>Decision</th></tr></thead>
+      <tbody>
+        {% for a in approvals %}
+        <tr id="appr-row-{{ a.id }}">
+          <td>#{{ a.id }}</td>
+          <td>{{ a.entity_type }} #{{ a.entity_id or '—' }}</td>
+          <td><span class="br-badge warn">{{ a.action_type }}</span></td>
+          <td>{{ a.creator_name }}</td>
+          <td>{{ a.reason }}</td>
+          <td class="sz-timer" style="text-align:left;">{{ a.created_at | dhaka }}</td>
+          <td>
+            {% if a.creator_id == current_user.id %}
+              <span class="br-badge">Dual-Control Locked (Own Request)</span>
+            {% else %}
+              <div style="display:flex;gap:6px;">
+                <button class="br-btn br-btn-success" onclick="decideApproval({{ a.id }}, 'approved')">Approve</button>
+                <button class="br-btn br-btn-danger" onclick="decideApproval({{ a.id }}, 'rejected')">Reject</button>
+              </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="sz-empty">No pending dual-control approvals.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-directory">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Code</th><th>Name</th><th>Designation</th><th>Dept</th><th>Type</th><th>Mode</th><th>Device ID</th><th class="sz-num">Capacity</th></tr></thead>
+      <tbody>
+        {% for e in employees %}
+        <tr>
+          <td><strong>{{ e.employee_code }}</strong></td>
+          <td>{{ e.full_name }}<div style="font-size:11px;color:var(--text-muted);">{{ e.work_email }}</div></td>
+          <td><span class="br-badge accent">{{ e.designation_name or '—' }}</span></td>
+          <td>{{ e.department }}</td>
+          <td>{{ e.employment_type }}</td>
+          <td>{{ e.attendance_mode }}</td>
+          <td>{{ e.device_user_id or '—' }}</td>
+          <td class="sz-num">{{ e.weekly_capacity_hours }}h/wk</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if current_user.designation_code in ['owner', 'accounts'] %}
+<div class="sz-panel" id="tab-settings">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Key</th><th>Description</th><th>Value (JSON)</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for s in settings %}
+        <tr>
+          <td><code>{{ s.key }}</code></td>
+          <td>{{ s.description }}</td>
+          <td><input class="br-input" id="set-{{ s.key }}" value='{{ s.value_json | tojson }}'></td>
+          <td><button class="br-btn br-btn-primary" onclick="saveSetting('{{ s.key }}')">Save</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-tab').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-tab').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    btn.classList.add('active');
+    var p = document.getElementById('tab-' + btn.dataset.tab);
+    if (p) p.classList.add('active');
+  });
+});
+
+var bankForm = document.getElementById('bank-change-form');
+if (bankForm) {
+  bankForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fd = new FormData(bankForm);
+    var body = {};
+    fd.forEach(function (v, k) { if (v) body[k] = v; });
+    window.szFetch('/admin/api/profile/bank-change', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) return window.szToast(res.j.error || 'Request failed', 'error');
+        window.szToast('Submitted approval #' + res.j.approval_id, 'warn');
+        setTimeout(function () { location.reload(); }, 700);
+      });
+  });
+}
+
+function decideApproval(id, decision) {
+  var note = prompt('Decision note (optional):') || '';
+  window.szFetch('/admin/api/approvals/' + id + '/decide', {
+    method: 'POST',
+    body: JSON.stringify({ decision: decision, decision_note: note })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Approval #' + id + ' ' + decision);
+      var row = document.getElementById('appr-row-' + id);
+      if (row) row.remove();
+    });
+}
+
+function saveSetting(key) {
+  var raw = document.getElementById('set-' + key).value;
+  var parsed;
+  try { parsed = JSON.parse(raw); } catch (e) { return window.szToast('Invalid JSON', 'error'); }
+  window.szFetch('/admin/api/settings', {
+    method: 'POST',
+    body: JSON.stringify({ key: key, value: parsed })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Saved setting: ' + key);
+    });
+}
+</script>
+{% endblock %}

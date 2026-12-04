@@ -1,0 +1,443 @@
+{% extends "base.html" %}
+{% block title %}Production Board — {{ app_name }}{% endblock %}
+{% block page_title %}PRODUCTION BOARD{% endblock %}
+{% block page_sub %}7-STAGE KANBAN · LINKS-ONLY ASSETS · REVISION GUARD · SLA TIMERS{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="sz-tabs" style="margin-bottom:14px;">
+  <button class="sz-tab active" data-tab="kanban">7-Stage Kanban ({{ deliverables | length }})</button>
+  <button class="sz-tab" data-tab="list">Deliverables List</button>
+  <button class="sz-tab" data-tab="reviews">Review Studio Queue ({{ review_queue | length }})</button>
+  <button class="sz-tab" data-tab="sla">SLA &amp; Bottleneck Monitor</button>
+  <button class="sz-tab" data-tab="templates">Deliverable Templates ({{ packages | length }})</button>
+  <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+    {% if current_user.designation_code in ['owner', 'pm'] %}
+    <button class="br-btn" type="button" onclick="window.szOpenModuleSettings('production', 'deliverable')">Settings</button>
+    <button class="br-btn br-btn-primary" onclick="document.getElementById('deliv-modal').classList.add('open')">+ New Deliverable</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="sz-panel active" id="tab-kanban">
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(272px,1fr));gap:14px;align-items:start;">
+  {% for stage_key, stage_label in stages %}
+  <div class="br-card" style="padding:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border-subtle);">
+      <strong style="font-size:12px;color:var(--brand-yellow);font-family:var(--font-display);">{{ stage_label }}</strong>
+      <span class="br-badge">{{ deliverables | selectattr('stage', 'equalto', stage_key) | list | length }}</span>
+    </div>
+    {% for d in deliverables if d.stage == stage_key %}
+    <div class="br-card" style="padding:13px;margin-bottom:10px;background:var(--bg-elevated);border-radius:12px;">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+        <strong style="font-size:13.5px;line-height:1.3;">{{ d.title }}</strong>
+        <span class="br-badge {% if d.sla_status == 'overdue' %}bad{% elif d.sla_status == 'at_risk' %}warn{% elif d.sla_status == 'delivered' %}ok{% else %}accent{% endif %}">
+          {{ d.sla_status.replace('_', ' ').upper() }}
+        </span>
+      </div>
+
+      <div class="sz-sla-bar" title="Turnaround SLA progress">
+        <div class="sz-sla-fill {{ d.sla_status }}"
+             data-start="{{ d.footage_received_at.isoformat() }}"
+             data-due="{{ d.due_at.isoformat() }}"
+             data-status="{{ d.sla_status }}"
+             style="width:{% if d.sla_status == 'delivered' or d.sla_status == 'overdue' %}100{% elif d.sla_status == 'at_risk' %}85{% else %}45{% endif %}%;"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--text-secondary);margin-bottom:8px;">
+        <span>{{ d.client_name }} · {{ d.editor_name or 'Unassigned' }}</span>
+        <span class="br-badge {% if d.revision_count > d.included_revisions_snapshot %}bad{% else %}{% endif %}">Rev {{ d.revision_count }}/{{ d.included_revisions_snapshot }}</span>
+      </div>
+      <div class="sz-timer" style="text-align:left;font-size:11px;color:var(--text-muted);margin-bottom:8px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+        <span>Due {{ d.due_at | dhaka }}</span>
+        {% if d.sla_paused_at %}
+        <span class="br-badge warn" title="RecReview Dual-Deadline SLA paused while awaiting client review">CLIENT WAIT PAUSED</span>
+        {% elif d.sla_paused_seconds and d.sla_paused_seconds > 0 %}
+        <span class="br-badge" title="Total excluded client wait duration">Wait {{ (d.sla_paused_seconds / 3600) | round(1) }}h</span>
+        {% endif %}
+      </div>
+
+      {% if d.extra_revision_overage_flagged and not d.extra_revision_approved %}
+      <div style="background:rgba(248,113,113,.14);border:1px solid var(--br-out);color:var(--br-out);padding:8px 10px;border-radius:9px;font-size:11.5px;margin-bottom:9px;">
+        <strong>Overage Flag:</strong> Exceeded contract revisions. PM approval required.
+        {% if current_user.designation_code in ['owner', 'pm'] %}
+        <div style="margin-top:6px;">
+          <button class="br-btn br-btn-danger" style="height:26px;font-size:11px;" onclick="approveOverage({{ d.id }}, true)">Approve (+{{ d.extra_revision_fee or 150 }})</button>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px;">
+        {% for lk in links_by_deliv.get(d.id, []) %}
+        <a href="{{ lk.url }}" target="_blank" rel="noopener" class="br-badge accent" style="text-decoration:none;">{{ lk.link_kind }} ({{ lk.version_label }})</a>
+        {% endfor %}
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        {% for sk, sl in stages %}
+          {% if sk != d.stage %}
+            {% set is_next = (stages.index((d.stage, stage_label)) + 1 == loop.index0) %}
+            {% if is_next or (d.stage == 'client_review' and sk == 'revisions') or (d.stage == 'revisions' and sk == 'final_delivery') %}
+            <button class="br-btn {% if is_next %}br-btn-primary{% endif %}" style="height:28px;font-size:11.5px;" onclick="moveStage({{ d.id }}, '{{ sk }}')">
+              → {{ sl }}
+            </button>
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="openLinkDrawer({{ d.id }}, '{{ d.title | e }}')">+ Links</button>
+        {% set rc = review_counts.get(d.id) %}
+        <button class="br-btn {% if rc and rc.unresolved_comments > 0 %}br-btn-warn{% endif %}" style="height:28px;font-size:11.5px;" onclick="openReviewModal({{ d.id }}, '{{ d.title | e }}')">Review ({{ rc.unresolved_comments if rc else 0 }})</button>
+        <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="logHours({{ d.id }})">+ Hrs</button>
+        <button class="br-btn" style="height:28px;font-size:11.5px;" onclick="window.szOpenChatter('deliverable', {{ d.id }}, '{{ d.title | e }}')">Chatter</button>
+      </div>
+    </div>
+    {% else %}
+    <div class="sz-empty" style="padding:18px 8px;font-size:12px;">No cuts in {{ stage_label }}</div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+</div>
+
+<div class="sz-panel" id="tab-list">
+  <div class="br-card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <select class="br-select" id="prod-flt-editor" aria-label="Filter by editor" style="width:auto;" onchange="filterProdList()">
+      <option value="">All Editors</option>
+      {% for ed in editors %}<option value="{{ ed.full_name | lower }}">{{ ed.full_name }}</option>{% endfor %}
+    </select>
+    <select class="br-select" id="prod-flt-client" aria-label="Filter by client" style="width:auto;" onchange="filterProdList()">
+      <option value="">All Clients</option>
+      {% for cl in clients_list %}<option value="{{ cl.company_name | lower }}">{{ cl.company_name }}</option>{% endfor %}
+    </select>
+    <select class="br-select" id="prod-flt-sla" aria-label="Filter by SLA" style="width:auto;" onchange="filterProdList()">
+      <option value="">All SLA States</option>
+      <option value="on_track">On Track</option><option value="at_risk">At Risk</option><option value="overdue">Overdue</option><option value="delivered">Delivered</option>
+    </select>
+  </div>
+  <div class="br-table-wrap">
+    <table class="br-table" id="prod-list-tbl">
+      <thead><tr><th>Deliverable</th><th>Client</th><th>Editor</th><th>Stage</th><th>SLA</th><th>Rev</th><th>Logged</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for d in deliverables %}
+        <tr data-editor="{{ (d.editor_name or '') | lower }}" data-client="{{ d.client_name | lower }}" data-sla="{{ d.sla_status }}">
+          <td><strong>{{ d.title }}</strong><div style="font-size:11px;color:var(--text-muted);">Due {{ d.due_at | dhaka }}</div></td>
+          <td>{{ d.client_name }}</td>
+          <td>{{ d.editor_name or 'Unassigned' }}</td>
+          <td><span class="br-badge accent">{{ d.stage.replace('_', ' ').title() }}</span></td>
+          <td><span class="br-badge {% if d.sla_status == 'overdue' %}bad{% elif d.sla_status == 'at_risk' %}warn{% elif d.sla_status == 'delivered' %}ok{% else %}accent{% endif %}">{{ d.sla_status.upper() }}</span></td>
+          <td>{{ d.revision_count }}/{{ d.included_revisions_snapshot }}</td>
+          <td>{{ d.logged_hours or 0 }}h</td>
+          <td><button class="br-btn" type="button" onclick="openReviewModal({{ d.id }}, '{{ d.title | e }}')">Review</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-reviews">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Timecode</th><th>Deliverable / Client</th><th>Category</th><th>Author &amp; Note</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for rq in review_queue %}
+        <tr>
+          <td><span class="sz-tc-pill">{{ rq.timecode_label }}</span></td>
+          <td><strong>{{ rq.deliverable_title }}</strong><div style="font-size:11px;color:var(--text-muted);">{{ rq.client_name }} · {{ rq.deliverable_stage }}</div></td>
+          <td><span class="br-badge">{{ rq.category }}</span></td>
+          <td><strong>{{ rq.author_name }}</strong>: {{ rq.body }}</td>
+          <td>
+            <div style="display:flex;gap:6px;">
+              <button class="br-btn br-btn-primary" type="button" onclick="window.szFetch('/production/api/review-comments/{{ rq.id }}/resolve',{method:'POST',body:'{}'}).then(function(){location.reload();})">Resolve</button>
+              <button class="br-btn" type="button" onclick="openReviewModal({{ rq.deliverable_id }}, '{{ rq.deliverable_title | e }}')">Open Cut</button>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="sz-empty">All timecode review comments resolved.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-sla">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Deliverable</th><th>Stage</th><th>SLA Status</th><th>Client Wait Paused</th><th>Due (Dhaka)</th></tr></thead>
+      <tbody>
+        {% for d in deliverables if d.stage != 'final_delivery' %}
+        <tr>
+          <td><strong>{{ d.title }}</strong> ({{ d.client_name }})</td>
+          <td>{{ d.stage.replace('_', ' ').title() }}</td>
+          <td><span class="br-badge {% if d.sla_status == 'overdue' %}bad{% elif d.sla_status == 'at_risk' %}warn{% else %}accent{% endif %}">{{ d.sla_status.upper() }}</span></td>
+          <td>{% if d.sla_paused_at %}<span class="br-badge warn">PAUSED (CLIENT WAIT)</span>{% else %}{{ ((d.sla_paused_seconds or 0) / 3600) | round(1) }}h saved{% endif %}</td>
+          <td class="sz-timer" style="text-align:left;">{{ d.due_at | dhaka }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-templates">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Package Code</th><th>Deliverable Template</th><th>Type</th><th class="sz-num">Est. Hours</th><th class="sz-num">Standard Price</th><th>Notes</th></tr></thead>
+      <tbody>
+        {% for pk in packages %}
+        <tr><td><code>{{ pk.code }}</code></td><td><strong>{{ pk.name }}</strong></td><td>{{ pk.deliverable_type }}</td><td class="sz-num">{{ pk.default_estimated_hours }}h</td><td class="sz-num">{{ pk.currency }} {{ pk.default_price }}</td><td>{{ pk.description }}</td></tr>
+        {% else %}
+        <tr><td colspan="6" class="sz-empty">No package templates active.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- New Deliverable Modal -->
+<div class="sz-modal-backdrop" id="deliv-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">New Deliverable</h3>
+    <form id="deliv-form" class="sz-form-grid">
+      <div class="sz-field" style="grid-column:1/-1;"><label>Project *</label>
+        <select class="br-select" name="project_id" required>
+          {% for p in projects %}<option value="{{ p.id }}">{{ p.company_name }} — {{ p.title }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Title *</label><input class="br-input" name="title" required placeholder="EP16: Macro Liquidity Deep Dive"></div>
+      <div class="sz-field"><label>Editor</label>
+        <select class="br-select" name="assigned_editor_id">
+          <option value="">Unassigned</option>
+          {% for e in editors %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sz-field"><label>SLA Turnaround (hours)</label><input class="br-input" name="sla_hours" type="number" value="48"></div>
+      <div class="sz-field"><label>Est. Hours</label><input class="br-input" name="estimated_hours" type="number" step="0.5" value="12"></div>
+      <div class="sz-field"><label>Finished Minutes</label><input class="br-input" name="finished_minutes" type="number" step="0.5" value="15"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Raw Footage Link (Drive/Dropbox)</label><input class="br-input" name="raw_footage_url" type="url" placeholder="https://drive.google.com/..."></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="br-btn" onclick="document.getElementById('deliv-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Create Deliverable</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Links-Only Asset Modal -->
+<div class="sz-modal-backdrop" id="link-modal">
+  <div class="sz-modal">
+    <h3 style="margin-top:0;">Attach External Asset Link</h3>
+    <p id="lk-deliv-name" style="font-size:12.5px;color:var(--text-secondary);margin-top:-6px;"></p>
+    <form id="link-form" class="sz-form-grid">
+      <input type="hidden" id="lk-deliv-id">
+      <div class="sz-field"><label>Link Kind</label>
+        <select class="br-select" name="link_kind">
+          <option value="review_v">Review Cut (Frame.io/Drive)</option>
+          <option value="raw_footage">Raw Footage Folder</option>
+          <option value="working_project">Working Project Link</option>
+          <option value="final_delivery">Final Delivery Link</option>
+        </select>
+      </div>
+      <div class="sz-field"><label>Version Label</label><input class="br-input" name="version_label" value="v2" required></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>External URL (http/https only) *</label><input class="br-input" name="url" type="url" required placeholder="https://frame.io/presentations/..."></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Access Note</label><input class="br-input" name="access_note" placeholder="Password / cut timestamp notes"></div>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="br-btn" onclick="document.getElementById('link-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="br-btn br-btn-primary">Save Link</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Timecode Review Studio & Style Memory Modal -->
+<div class="sz-modal-backdrop" id="review-modal">
+  <div class="sz-modal" style="width:min(760px,100%);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+      <div>
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Timecode Review Studio</span>
+        <h3 id="rv-title" style="margin:6px 0 0;font-size:16px;">Deliverable Review</h3>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="br-btn br-btn-warn" type="button" onclick="convertReviewToRevision()">Convert Unresolved → Revision Round</button>
+        <button class="br-btn" type="button" onclick="document.getElementById('review-modal').classList.remove('open')">Close</button>
+      </div>
+    </div>
+    <div id="rv-style-rules" style="margin-bottom:12px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+    <form id="rv-form" style="display:grid;grid-template-columns:110px 130px 1fr auto;gap:8px;margin-bottom:14px;">
+      <input class="br-input" name="timecode" aria-label="Timecode MM:SS" placeholder="01:24" required value="00:30">
+      <select class="br-select" name="category" aria-label="Review category">
+        <option value="cut">Cut / Pacing</option><option value="color">Color</option><option value="sound">Sound / Mix</option>
+        <option value="vfx">VFX / Motion</option><option value="caption">Caption</option><option value="general">General</option>
+      </select>
+      <input class="br-input" name="body" aria-label="Feedback note" placeholder="Tighten B-roll cut before beat drop..." required>
+      <button class="br-btn br-btn-primary" type="submit">Pin Note</button>
+    </form>
+    <div id="rv-list" style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var now = Date.now();
+  document.querySelectorAll('.sz-sla-fill[data-start]').forEach(function (bar) {
+    var st = bar.dataset.status;
+    if (st === 'delivered' || st === 'overdue') { bar.style.width = '100%'; return; }
+    var s = Date.parse(bar.dataset.start);
+    var d = Date.parse(bar.dataset.due);
+    if (!isNaN(s) && !isNaN(d) && d > s) {
+      var pct = Math.max(6, Math.min(100, Math.round(((now - s) / (d - s)) * 100)));
+      bar.style.width = pct + '%';
+    }
+  });
+});
+
+function moveStage(id, toStage) {
+  window.szFetch('/production/api/deliverables/' + id + '/transition', {
+    method: 'POST',
+    body: JSON.stringify({ to_stage: toStage })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Transition blocked', 'error');
+      if (res.j.overage_triggered) window.szToast('Revision overage flagged for PM approval!', 'warn');
+      else window.szToast('Moved to ' + toStage.replace('_', ' '));
+      setTimeout(function () { location.reload(); }, 500);
+    });
+}
+
+function approveOverage(id, bill) {
+  window.szFetch('/production/api/deliverables/' + id + '/approve-overage', {
+    method: 'POST',
+    body: JSON.stringify({ bill_client: bill })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Overage approved');
+      location.reload();
+    });
+}
+
+function openLinkDrawer(id, title) {
+  document.getElementById('lk-deliv-id').value = id;
+  document.getElementById('lk-deliv-name').textContent = title;
+  document.getElementById('link-modal').classList.add('open');
+}
+
+document.getElementById('link-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var id = document.getElementById('lk-deliv-id').value;
+  var body = {};
+  new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+  window.szFetch('/production/api/deliverables/' + id + '/links', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Invalid link', 'error');
+      window.szToast('Link saved');
+      location.reload();
+    });
+});
+
+var df = document.getElementById('deliv-form');
+if (df) {
+  df.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = {};
+    new FormData(df).forEach(function (v, k) { if (v !== '') body[k] = v; });
+    window.szFetch('/production/api/deliverables', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+        window.szToast('Deliverable created');
+        location.reload();
+      });
+  });
+}
+
+var currentReviewDelivId = null;
+function openReviewModal(id, title) {
+  currentReviewDelivId = id;
+  document.getElementById('rv-title').textContent = title;
+  document.getElementById('review-modal').classList.add('open');
+  loadReviewComments(id);
+}
+function loadReviewComments(id) {
+  window.szFetch('/production/api/deliverables/' + id + '/review-comments').then(function (r) { return r.json(); }).then(function (d) {
+    var rulesEl = document.getElementById('rv-style-rules');
+    rulesEl.innerHTML = (d.style_rules || []).map(function (r) {
+      return '<span class="br-badge accent" title="' + window.szEsc(r.content) + '">' + window.szEsc(r.category.toUpperCase()) + ': ' + window.szEsc(r.rule_title) + '</span>';
+    }).join('');
+    var list = document.getElementById('rv-list');
+    list.innerHTML = (d.comments || []).map(function (c) {
+      return '<div class="br-card" style="padding:10px;background:var(--bg-canvas);display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+        '<div><span class="sz-tc-pill">' + window.szEsc(c.timecode_label) + '</span> ' +
+        '<span class="br-badge">' + window.szEsc(c.category) + '</span> ' +
+        '<strong>' + window.szEsc(c.author_name) + '</strong>: <span>' + window.szEsc(c.body) + '</span></div>' +
+        '<button type="button" class="br-btn ' + (c.resolved ? '' : 'br-btn-primary') + '" onclick="toggleResolveComment(' + c.id + ', ' + (!c.resolved) + ')">' + (c.resolved ? 'Resolved' : 'Resolve') + '</button>' +
+      '</div>';
+    }).join('') || '<div class="sz-empty">No timecoded notes pinned yet.</div>';
+  });
+}
+document.getElementById('rv-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  if (!currentReviewDelivId) return;
+  var f = e.target;
+  window.szFetch('/production/api/deliverables/' + currentReviewDelivId + '/review-comments', {
+    method: 'POST',
+    body: JSON.stringify({ timecode: f.timecode.value, category: f.category.value, body: f.body.value })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Error', 'error');
+      f.body.value = '';
+      loadReviewComments(currentReviewDelivId);
+    });
+});
+function toggleResolveComment(cid, nextState) {
+  window.szFetch('/production/api/review-comments/' + cid + '/resolve', { method: 'POST', body: JSON.stringify({ resolved: nextState }) })
+    .then(function (r) { if (r.ok && currentReviewDelivId) loadReviewComments(currentReviewDelivId); });
+}
+function convertReviewToRevision() {
+  if (!currentReviewDelivId) return;
+  window.szFetch('/production/api/deliverables/' + currentReviewDelivId + '/convert-comments-revision', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Converted ' + res.j.converted_comments + ' notes into revision round');
+      location.reload();
+    });
+}
+function logHours(id) {
+  var hrs = prompt('Log production hours (e.g. 2.5):', '2.0');
+  if (!hrs) return;
+  window.szFetch('/production/api/deliverables/' + id + '/log-hours', { method: 'POST', body: JSON.stringify({ hours: hrs }) })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      if (!res.ok) return window.szToast(res.j.error || 'Failed', 'error');
+      window.szToast('Logged hours total: ' + res.j.deliverable.logged_hours + 'h');
+    });
+}
+document.querySelectorAll('.sz-tab[data-tab]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('.sz-tab[data-tab]').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    btn.classList.add('active');
+    var p = document.getElementById('tab-' + btn.dataset.tab);
+    if (p) p.classList.add('active');
+  });
+});
+function filterProdList() {
+  var ed = document.getElementById('prod-flt-editor').value;
+  var cl = document.getElementById('prod-flt-client').value;
+  var sl = document.getElementById('prod-flt-sla').value;
+  document.querySelectorAll('#prod-list-tbl tbody tr').forEach(function (tr) {
+    var ok = (!ed || tr.dataset.editor.indexOf(ed) > -1) && (!cl || tr.dataset.client.indexOf(cl) > -1) && (!sl || tr.dataset.sla === sl);
+    tr.style.display = ok ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

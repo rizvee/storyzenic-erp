@@ -1,0 +1,68 @@
+"""Immutable audit logging and notification helpers."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from flask import g, has_request_context, request
+from psycopg.types.json import Jsonb
+
+from app.db import db_cursor
+
+
+def log_audit(
+    action: str,
+    entity_type: str,
+    entity_id: str | int = "",
+    old_data: dict[str, Any] | None = None,
+    new_data: dict[str, Any] | None = None,
+    source: str = "web",
+    actor_id: int | None = None,
+    actor_email: str | None = None,
+    commit: bool = True,
+) -> None:
+    if actor_id is None and has_request_context():
+        user = getattr(g, "current_user", None)
+        if user:
+            actor_id = user["id"]
+            actor_email = user["email"]
+    ip_addr = request.remote_addr or "" if has_request_context() else ""
+    email = actor_email or "system"
+
+    with db_cursor(commit=commit) as cur:
+        cur.execute(
+            """
+            INSERT INTO audit_log (actor_id, actor_email, action, entity_type, entity_id, old_data, new_data, ip_address, source)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                actor_id,
+                email,
+                action,
+                entity_type,
+                str(entity_id) if entity_id is not None else "",
+                Jsonb(old_data) if old_data is not None else None,
+                Jsonb(new_data) if new_data is not None else None,
+                ip_addr,
+                source,
+            ),
+        )
+
+
+def push_notification(
+    title: str,
+    body: str = "",
+    link: str = "",
+    severity: str = "info",
+    user_id: int | None = None,
+    role_code: str | None = None,
+    commit: bool = True,
+) -> None:
+    with db_cursor(commit=commit) as cur:
+        cur.execute(
+            """
+            INSERT INTO notifications (user_id, role_code, title, body, link, severity)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (user_id, role_code, title, body, link, severity),
+        )

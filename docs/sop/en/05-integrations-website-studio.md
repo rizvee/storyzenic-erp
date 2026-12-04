@@ -1,0 +1,12 @@
+# SOP-05: Enterprise Modules, Integrations Hub, MCP Server & Website Studio (EN)
+
+1. **Chatter & Activities (Odoo Pattern):** Open **Chatter** on any Lead, Contract, Deliverable, Invoice, or Support Ticket to post internal notes, notify teammates with `@username`, and schedule dated Calls, Meetings, or QC Reviews.
+2. **No-Code Workflow Automations:** Use **Admin -> Workflow Automations** (`/automations`) to bind Triggers (`deliverable.stage_changed`, `invoice.overdue`, `lead.created`, `attendance.late`) to Slack, Discord, Telegram, Email, Webhook, or Activity actions. Failed webhooks retry up to 3 times before moving to `dead_letter`.
+3. **Branded PDFs & Print Sheets:** Click **Print** or **PDF** on Invoices (`/accounting`, `/portal`), Proposals (`/crm`), and Payslips (`/payroll`) to generate official StoryZenic-branded documents.
+4. **Web E-Sign:** From CRM Proposals or Client Contracts, click **E-Sign Link** to copy a unique `/sign/<token>` URL. Client signatures record legal name, IP address, user-agent, and UTC timestamp permanently.
+5. **Client Helpdesk & Wiki:** Manage client tickets at `/helpdesk` (clients submit directly via `/portal`). Search and edit EN/BN SOPs and agency playbooks at `/wiki`.
+6. **Leave Calendar & Shift Swaps:** Visit `/leave-calendar` (linked from Attendance) to inspect Friday weekends, holidays, approved leaves, and approve dual-control shift swaps.
+7. **Vendors & Purchase Orders:** Record freelancers and hardware/software suppliers at `/vendors`, issue POs, post AP bills directly to the general ledger (`5400` / `2010`), or void reversed POs.
+8. **Encrypted Integrations Hub (`/integrations`):** Store Slack, Telegram, Discord, Gmail, Custom SMTP/IMAP, Google Drive, HubSpot, Framer, Vercel, IndexNow, and Sanity secrets encrypted via Fernet. Always click **Dry-Run Test** before switching out of Sandbox mode, and verify SPF/DKIM/DMARC records in the Email DNS tab.
+9. **Sandboxed Plugins & Native MCP (`/api/v1/mcp`):** Only allowlisted Python micro-plugins may execute (`custom_plugins`). Issue scoped Bearer tokens in **MCP Server & Tokens**; external AI agents obey the bound user's RBAC rules and every call is logged in `audit_log`.
+10. **Website Studio CMS (`/website`):** Manage `storyzenic.com` hero copy, featured YouTube portfolio projects, creator roster, service packages, testimonials, and convert inbound contact form submissions into CRM Leads with one click.

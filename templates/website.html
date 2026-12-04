@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block title %}Website Studio — {{ app_name }}{% endblock %}
+{% block page_title %}WEBSITE STUDIO CMS{% endblock %}
+{% block page_sub %}STORYZENIC.COM · PORTFOLIO · CREATORS · PUBLIC HEADLESS API{% endblock %}
+{% block back_url %}/{% endblock %}
+
+{% block content %}
+<div class="br-card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+  <div>
+    <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>Headless API Bridge Active</span>
+    <span style="font-size:12px;color:var(--text-secondary);margin-left:10px;">
+      Public endpoints: <code>/api/public/v1/website/settings</code> · <code>/portfolio</code> · <code>/creators</code>
+    </span>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a class="br-btn br-btn-primary" href="/website/editor">Open Visual Canvas Editor</a>
+    <a class="br-btn" href="/site" target="_blank">View Live Public /site</a>
+    <button class="br-btn" type="button" onclick="document.getElementById('preview-modal').classList.add('open')">Quick Preview</button>
+    <button class="br-btn" type="button" onclick="bridge('sanity-sync')">Sync Sanity</button>
+    <button class="br-btn" type="button" onclick="bridge('indexnow')">Ping IndexNow</button>
+    <button class="br-btn" type="button" onclick="bridge('vercel-deploy')">Trigger Vercel Deploy</button>
+  </div>
+</div>
+
+<div class="sz-tabs">
+  <button class="sz-tab active" data-tab="settings">Site Settings &amp; Hero</button>
+  <button class="sz-tab" data-tab="portfolio">Portfolio ({{ projects | length }})</button>
+  <button class="sz-tab" data-tab="creators">Creators ({{ creators | length }})</button>
+  <button class="sz-tab" data-tab="services">Services &amp; Testimonials</button>
+  <button class="sz-tab" data-tab="inbox">Contact Inbox ({{ submissions | length }})</button>
+</div>
+
+<div class="sz-panel active" id="tab-settings">
+  <div class="br-card">
+    <form id="ws-settings-form" class="sz-form-grid">
+      <div class="sz-field"><label>Hero Eyebrow</label><input class="br-input" name="hero_eyebrow" value="{{ settings.hero_eyebrow or '' }}"></div>
+      <div class="sz-field"><label>Default Theme</label><select class="br-input" name="default_theme"><option value="dark" {{ 'selected' if settings.default_theme == 'dark' }}>Dark</option><option value="light" {{ 'selected' if settings.default_theme == 'light' }}>Light</option></select></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Hero Headline</label><input class="br-input" name="hero_headline" value="{{ settings.hero_headline or '' }}"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Hero Subheadline</label><textarea class="br-input" name="hero_subheadline" rows="2">{{ settings.hero_subheadline or '' }}</textarea></div>
+      <div class="sz-field"><label>Primary CTA Label</label><input class="br-input" name="primary_cta_label" value="{{ settings.primary_cta_label or '' }}"></div>
+      <div class="sz-field"><label>Primary CTA URL</label><input class="br-input" name="primary_cta_url" value="{{ settings.primary_cta_url or '/contact' }}"></div>
+      <div class="sz-field"><label>Announcement Banner</label><input class="br-input" name="announcement_banner" value="{{ settings.announcement_banner or '' }}"></div>
+      <div class="sz-field"><label>Contact Email</label><input class="br-input" name="contact_email" value="{{ settings.contact_email or 'hello@storyzenic.com' }}"></div>
+      <div class="sz-field"><label>SEO Title</label><input class="br-input" name="seo_title" value="{{ settings.seo_title or '' }}"></div>
+      <div class="sz-field"><label>OG Image URL</label><input class="br-input" name="og_image_url" value="{{ settings.og_image_url or '' }}"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>SEO Meta Description</label><input class="br-input" name="seo_description" value="{{ settings.seo_description or '' }}"></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Website Settings</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-portfolio">
+  <div class="sz-grid-2" style="grid-template-columns: 1fr 1.6fr;">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Add / Update Portfolio Project</h3>
+      <form id="ws-proj-form" class="sz-form-grid">
+        <div class="sz-field"><label>Title</label><input class="br-input" name="title" required></div>
+        <div class="sz-field"><label>Slug</label><input class="br-input" name="slug" placeholder="auto-from-title"></div>
+        <div class="sz-field"><label>Category</label><select class="br-input" name="category"><option value="long-form">Long-form</option><option value="short-form">Short-form</option><option value="ai-motion">AI + Motion</option><option value="motion-graphics">Motion Graphics</option><option value="thumbnails">Thumbnails</option></select></div>
+        <div class="sz-field"><label>Status</label><select class="br-input" name="status"><option value="published">Published</option><option value="draft">Draft</option></select></div>
+        <div class="sz-field"><label>Client / Channel</label><input class="br-input" name="channel_name"></div>
+        <div class="sz-field"><label>Views / Metric</label><input class="br-input" name="views_label" placeholder="1.2M views"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Video URL (YouTube/Vimeo/Frame)</label><input class="br-input" name="video_url"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Summary</label><textarea class="br-input" name="summary" rows="2"></textarea></div>
+        <div style="grid-column:1/-1;"><label style="font-size:12px;"><input type="checkbox" name="is_featured"> Featured on Homepage</label></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Project</button></div>
+      </form>
+    </div>
+
+    <div class="br-card">
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Title</th><th>Category</th><th>Channel</th><th>Views</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for p in projects %}
+            <tr>
+              <td><strong>{{ p.title }}</strong>{% if p.is_featured %} <span class="br-badge accent">Featured</span>{% endif %}</td>
+              <td><code>{{ p.category }}</code></td>
+              <td>{{ p.channel_name }} ({{ p.subscribers }})</td>
+              <td>{{ p.views_label or '—' }}</td>
+              <td><span class="br-badge {{ 'ok' if p.status == 'published' else 'warn' }}">{{ p.status }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-creators">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Add / Update Creator Roster</h3>
+      <form id="ws-creator-form" class="sz-form-grid">
+        <div class="sz-field"><label>Creator Name</label><input class="br-input" name="name" required></div>
+        <div class="sz-field"><label>Handle</label><input class="br-input" name="handle" required placeholder="@creator"></div>
+        <div class="sz-field"><label>Metric</label><input class="br-input" name="metric" placeholder="500K"></div>
+        <div class="sz-field"><label>Niche</label><input class="br-input" name="niche" placeholder="Tech &amp; SaaS"></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Creator</button></div>
+      </form>
+    </div>
+    <div class="br-card">
+      <div class="br-table-wrap">
+        <table class="br-table">
+          <thead><tr><th>Creator</th><th>Handle</th><th>Metric</th><th>Niche</th></tr></thead>
+          <tbody>
+            {% for c in creators %}
+            <tr><td><strong>{{ c.name }}</strong></td><td><code>{{ c.handle }}</code></td><td>{{ c.metric }} {{ c.metric_label }}</td><td>{{ c.niche }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-services">
+  <div class="sz-grid-2">
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Services &amp; Packages ({{ services | length }})</h3>
+      {% for s in services %}
+      <div class="br-card" style="background:var(--bg-canvas);padding:12px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;"><strong>{{ s.title }}</strong><span class="br-badge accent">{{ s.price_label }}</span></div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">{{ s.tagline }} · {{ s.turnaround_label }}</div>
+      </div>
+      {% endfor %}
+      <form id="ws-svc-form" class="sz-form-grid" style="margin-top:12px;">
+        <div class="sz-field"><label>Service Title</label><input class="br-input" name="title" required></div>
+        <div class="sz-field"><label>Price Label</label><input class="br-input" name="price_label" placeholder="$3,500/mo"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Tagline</label><input class="br-input" name="tagline"></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Add Service Package</button></div>
+      </form>
+    </div>
+
+    <div class="br-card">
+      <h3 style="margin:0 0 10px;font-size:15px;">Testimonials ({{ testimonials | length }})</h3>
+      {% for t in testimonials %}
+      <div class="br-card" style="background:var(--bg-canvas);padding:12px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;"><strong>{{ t.author_name }}</strong><span class="br-badge ok">{{ t.metric_badge }}</span></div>
+        <p style="font-size:12.5px;color:var(--text-secondary);margin:6px 0 0;">"{{ t.quote }}"</p>
+      </div>
+      {% endfor %}
+      <form id="ws-testi-form" class="sz-form-grid" style="margin-top:12px;">
+        <div class="sz-field"><label>Author</label><input class="br-input" name="author_name" required></div>
+        <div class="sz-field"><label>Metric Badge</label><input class="br-input" name="metric_badge" placeholder="2.4M Views"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Quote</label><textarea class="br-input" name="quote" rows="2" required></textarea></div>
+        <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Add Testimonial</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="sz-panel" id="tab-inbox">
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>Name</th><th>Email</th><th>Project Type</th><th>Brief</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for sub in submissions %}
+        <tr>
+          <td><strong>{{ sub.name }}</strong></td>
+          <td>{{ sub.email }}</td>
+          <td>{{ sub.project_type or '—' }}</td>
+          <td style="max-width:340px;font-size:12.5px;">{{ sub.brief }}</td>
+          <td><span class="br-badge {{ 'ok' if sub.status == 'converted' else 'warn' }}">{{ sub.status }}</span></td>
+          <td>
+            {% if not sub.converted_lead_id %}
+            <button class="br-btn br-btn-primary" style="padding:4px 10px;font-size:11.5px;" onclick="convertLead({{ sub.id }})">Convert to CRM Lead</button>
+            {% else %}
+            <a class="br-btn" style="padding:4px 10px;font-size:11.5px;" href="/crm">Lead #{{ sub.converted_lead_id }}</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="sz-empty">No contact submissions received yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sz-modal-backdrop" id="preview-modal">
+  <div class="sz-modal" style="width:min(760px,100%);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <h3 style="margin:0;">Live Public Website Hero Preview</h3>
+      <button class="br-btn" type="button" onclick="document.getElementById('preview-modal').classList.remove('open')">Close</button>
+    </div>
+    <div class="br-card" style="background:var(--bg-canvas);padding:28px;text-align:center;">
+      {% if settings.announcement_banner %}<div class="br-badge accent" style="margin-bottom:12px;">{{ settings.announcement_banner }}</div>{% endif %}
+      <div><span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>{{ settings.hero_eyebrow }}</span></div>
+      <h1 style="font-size:32px;margin:14px 0 8px;">{{ settings.hero_headline }}</h1>
+      <p style="font-size:14px;color:var(--text-secondary);max-width:520px;margin:0 auto 18px;">{{ settings.hero_subheadline }}</p>
+      <span class="br-btn br-btn-primary">{{ settings.primary_cta_label }}</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll('.sz-tab[data-tab]').forEach(function (t) {
+  t.onclick = function () {
+    document.querySelectorAll('.sz-tab[data-tab]').forEach(function (x) { x.classList.remove('active'); });
+    document.querySelectorAll('.sz-panel').forEach(function (p) { p.classList.remove('active'); });
+    t.classList.add('active');
+    document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+  };
+});
+document.getElementById('ws-settings-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/website/api/settings', {
+    method: 'POST',
+    body: JSON.stringify({
+      hero_eyebrow: f.hero_eyebrow.value, hero_headline: f.hero_headline.value, hero_subheadline: f.hero_subheadline.value,
+      primary_cta_label: f.primary_cta_label.value, primary_cta_url: f.primary_cta_url.value,
+      announcement_banner: f.announcement_banner.value, default_theme: f.default_theme.value,
+      contact_email: f.contact_email.value, seo_title: f.seo_title.value,
+      seo_description: f.seo_description.value, og_image_url: f.og_image_url.value
+    })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { window.szToast('Website settings updated'); location.reload(); } });
+};
+document.getElementById('ws-proj-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/website/api/projects', {
+    method: 'POST',
+    body: JSON.stringify({ title: f.title.value, slug: f.slug.value, category: f.category.value, status: f.status.value, channel_name: f.channel_name.value, views_label: f.views_label.value, video_url: f.video_url.value, summary: f.summary.value, is_featured: f.is_featured.checked })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); });
+};
+document.getElementById('ws-creator-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/website/api/creators', {
+    method: 'POST',
+    body: JSON.stringify({ name: f.name.value, handle: f.handle.value, metric: f.metric.value, niche: f.niche.value })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); });
+};
+document.getElementById('ws-svc-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/website/api/services', {
+    method: 'POST',
+    body: JSON.stringify({ title: f.title.value, price_label: f.price_label.value, tagline: f.tagline.value })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); });
+};
+document.getElementById('ws-testi-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  window.szFetch('/website/api/testimonials', {
+    method: 'POST',
+    body: JSON.stringify({ author_name: f.author_name.value, metric_badge: f.metric_badge.value, quote: f.quote.value })
+  }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) location.reload(); });
+};
+function convertLead(id) {
+  window.szFetch('/website/api/submissions/' + id + '/convert-lead', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { window.szToast('Converted to Lead #' + d.lead_id); location.reload(); } });
+}
+function bridge(action) {
+  window.szFetch('/website/api/bridge/' + action, { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); }).then(function (d) { window.szToast(d.result && d.result.message ? d.result.message : (action + ' triggered')); });
+}
+</script>
+{% endblock %}

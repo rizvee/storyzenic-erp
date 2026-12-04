@@ -1,0 +1,169 @@
+"""StoryZenic Digital ERP — Flask Application Factory."""
+from __future__ import annotations
+
+import os
+import secrets
+from datetime import timedelta
+
+from dotenv import load_dotenv
+from flask import Flask, abort, g, jsonify, render_template, request, session
+
+from app.auth import auth_bp, ensure_csrf_token
+from app.blueprints.core import core_bp
+from app.db import close_conn, init_pool, query_one
+from app.utils import fmt_dhaka
+
+
+def create_app(test_config: dict | None = None) -> Flask:
+    load_dotenv()
+    app = Flask(
+        __name__,
+        template_folder="../templates",
+        static_folder="../static",
+    )
+
+    app.config.update(
+        SECRET_KEY=os.environ.get("SECRET_KEY", "dev-insecure-change-me"),
+        DATABASE_URL=os.environ.get(
+            "DATABASE_URL",
+            "postgresql://storyzenic:storyzenic_dev_pass@localhost:5432/storyzenic_erp",
+        ),
+        APP_NAME=os.environ.get("APP_NAME", "StoryZenic Digital"),
+        PUBLIC_SITE_URL=os.environ.get("PUBLIC_SITE_URL", "https://storyzenic.com"),
+        APP_BASE_URL=os.environ.get("APP_BASE_URL", "http://localhost:5050"),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024,  # 2MB JSON/form limit; video uploads strictly forbidden
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    init_pool(app.config["DATABASE_URL"])
+    app.teardown_appcontext(close_conn)
+
+    @app.template_filter("dhaka")
+    def dhaka_filter(dt):
+        return fmt_dhaka(dt)
+
+    @app.before_request
+    def load_user_and_verify_csrf():
+        # Strict Same-Server Dual-Host Isolation: public website domain serves only /site, /static, /api/public, /sign, /healthz
+        req_host = (request.host or "").split(":")[0].lower()
+        if req_host in ("storyzenic.com", "www.storyzenic.com"):
+            allowed_public = (
+                request.path in ("/", "/site", "/healthz")
+                or request.path.startswith(("/static/", "/api/public/v1/website/", "/sign/"))
+            )
+            if not allowed_public:
+                abort(404)
+
+        g.current_user = None
+        uid = session.get("user_id")
+        if uid:
+            g.current_user = query_one(
+                """
+                SELECT u.*, d.code AS designation_code, d.name AS designation_name
+                FROM users u
+                JOIN designations d ON d.id = u.designation_id
+                WHERE u.id = %s AND u.status = 'active'
+                """,
+                (uid,),
+            )
+            if not g.current_user:
+                session.clear()
+
+        # CSRF check on state-changing requests (exempt token-auth device push & external webhooks)
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            exempt_prefixes = ("/api/v1/attendance/push", "/api/v1/webhooks/", "/api/v1/mcp", "/api/public/v1/website/")
+            if request.path in ("/login",) or request.path.startswith(exempt_prefixes):
+                return
+            if app.config.get("WTF_CSRF_ENABLED", True):
+                expected = session.get("csrf_token")
+                provided = (
+                    request.headers.get("X-CSRF-Token")
+                    or request.form.get("csrf_token")
+                )
+                if not expected or not provided or not secrets.compare_digest(expected, provided):
+                    if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
+                        return jsonify({"error": "Invalid or missing CSRF token"}), 403
+                    abort(403, description="Invalid or missing CSRF token")
+
+    @app.after_request
+    def apply_security_headers(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        if request.path.startswith("/site"):
+            resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+        else:
+            resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return resp
+
+    @app.context_processor
+    def inject_globals():
+        return {
+            "app_name": app.config["APP_NAME"],
+            "public_site_url": app.config["PUBLIC_SITE_URL"],
+            "app_base_url": app.config["APP_BASE_URL"],
+            "current_user": getattr(g, "current_user", None),
+            "csrf_token": ensure_csrf_token,
+        }
+
+    @app.route("/healthz")
+    def healthz():
+        row = query_one("SELECT 1 AS ok")
+        return jsonify({"status": "ok", "db": bool(row and row["ok"] == 1)})
+
+    @app.errorhandler(403)
+    def err_403(e):
+        if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
+            return jsonify({"error": getattr(e, "description", "Forbidden")}), 403
+        return render_template("errors/403.html", message=getattr(e, "description", "Access denied")), 403
+
+    @app.errorhandler(404)
+    def err_404(e):
+        if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
+            return jsonify({"error": "Not found"}), 404
+        return render_template("errors/404.html"), 404
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(core_bp)
+
+    from app.blueprints.crm import crm_bp
+    from app.blueprints.clients import clients_bp
+    from app.blueprints.production import production_bp
+    from app.blueprints.capacity import capacity_bp
+    from app.blueprints.accounting import accounting_bp
+    from app.blueprints.payroll import payroll_bp
+    from app.blueprints.attendance import attendance_bp
+    from app.blueprints.assets import assets_bp
+    from app.blueprints.portal import portal_bp
+    from app.blueprints.bi import bi_bp
+    from app.blueprints.enterprise import enterprise_bp
+    from app.blueprints.integrations import integrations_bp
+    from app.blueprints.website import website_bp
+    from app.blueprints.settings_api import settings_bp
+    from app.blueprints.settings_hub import settings_hub_bp
+    from app.blueprints.calendar_mod import calendar_bp
+    from app.mcp_server import mcp_bp
+
+    app.register_blueprint(crm_bp)
+    app.register_blueprint(clients_bp)
+    app.register_blueprint(production_bp)
+    app.register_blueprint(capacity_bp)
+    app.register_blueprint(accounting_bp)
+    app.register_blueprint(payroll_bp)
+    app.register_blueprint(attendance_bp)
+    app.register_blueprint(assets_bp)
+    app.register_blueprint(portal_bp)
+    app.register_blueprint(bi_bp)
+    app.register_blueprint(enterprise_bp)
+    app.register_blueprint(integrations_bp)
+    app.register_blueprint(website_bp)
+    app.register_blueprint(settings_bp)
+    app.register_blueprint(settings_hub_bp)
+    app.register_blueprint(calendar_bp)
+    app.register_blueprint(mcp_bp)
+
+    return app

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Subscriptions Register — {{ app_name }}{% endblock %}
+{% block page_title %}SUBSCRIPTIONS REGISTER{% endblock %}
+{% block page_sub %}CREATIVE SAAS · AI TOOLS · STORAGE · 14-DAY RENEWAL ALERTS{% endblock %}
+{% block back_url %}/accounting{% endblock %}
+
+{% block content %}
+{% if alerts %}
+<div class="br-card" style="border-color:var(--br-amber);background:var(--br-amber-bg);margin-bottom:18px;">
+  <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+    <strong style="color:var(--br-amber);">Upcoming Renewals (&le; 14 days):</strong>
+    {% for a in alerts %}
+    <span class="br-badge warn">{{ a.vendor_name }} ({{ a.renewal_date }} · {{ a.currency }} {{ a.cost }})</span>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="sz-grid-3">
+  {% for s in subs %}
+  {% set mark_svg = 'claude.svg' if 'claude' in s.domain else ('chatgpt.svg' if 'openai' in s.domain else ('premiere.svg' if 'adobe' in s.domain else None)) %}
+  <div class="br-card" style="display:flex;flex-direction:column;gap:12px;">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div style="width:42px;height:42px;border-radius:11px;background:#ffffff;border:1px solid var(--border-subtle);padding:6px;display:grid;place-items:center;flex:none;">
+        <img src="{{ url_for('static', filename='img/subs/' + s.domain + '.png') }}" alt="{{ s.vendor_name }}" style="width:100%;height:100%;object-fit:contain;">
+      </div>
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <strong style="font-size:15px;">{{ s.vendor_name }}</strong>
+          {% if mark_svg %}<img class="sz-mark" src="{{ url_for('static', filename='img/marks/' + mark_svg) }}" alt="">{% endif %}
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted);">{{ s.category }} · {{ s.seats_total }} seats · {{ s.owner_name or 'Agency' }}</div>
+      </div>
+      <span class="br-badge {% if s.days_until_renewal <= s.auto_alert_days %}warn{% else %}ok{% endif %}">
+        {{ s.days_until_renewal }}d
+      </span>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-variant-numeric:tabular-nums;">
+      <span><strong>{{ s.currency }} {{ s.cost }}</strong> / {{ s.billing_cycle }}</span>
+      <span style="color:var(--text-muted);">Renews {{ s.renewal_date }}</span>
+    </div>
+    <div>
+      <button class="br-btn br-btn-primary" onclick="paySub({{ s.id }}, '{{ s.vendor_name }}')">Record Payment → Journal</button>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function paySub(id, name) {
+  if (!confirm('Record renewal payment for ' + name + '?')) return;
+  window.szFetch('/accounting/api/subscriptions/' + id + '/pay', { method: 'POST', body: '{}' })
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      if (res.ok) { window.szToast('Posted to Journal #' + res.journal_entry_id); location.reload(); }
+    });
+}
+</script>
+{% endblock %}

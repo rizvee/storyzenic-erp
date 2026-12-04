@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Automation Rules — {{ app_name }}{% endblock %}
+{% block page_title %}WORKFLOW AUTOMATIONS{% endblock %}
+{% block page_sub %}FRAPPE-PATTERN TRIGGERS · CONDITIONS · DEAD-LETTER RETRIES{% endblock %}
+{% block back_url %}/admin{% endblock %}
+
+{% block content %}
+<div class="sz-grid-2">
+  <div class="br-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <div>
+        <span class="sz-eyebrow"><span class="sz-eyebrow-dot"></span>No-Code Rule Builder</span>
+        <h3 style="margin:6px 0 0;font-size:15px;">Create Automation Rule</h3>
+      </div>
+      <button class="br-btn" type="button" onclick="runDue()">Run Retry Queue</button>
+    </div>
+    <form id="rule-form" class="sz-form-grid">
+      <div class="sz-field" style="grid-column:1/-1;"><label>Rule Name</label><input class="br-input" name="name" required placeholder="Notify Slack on Final Delivery"></div>
+      <div class="sz-field">
+        <label>Trigger Event</label>
+        <select class="br-input" name="trigger_event">
+          {% for t in triggers %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sz-field">
+        <label>Action</label>
+        <select class="br-input" name="action_type">
+          {% for a in actions %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sz-field"><label>Condition Field (Optional)</label><input class="br-input" name="cond_field" placeholder="stage"></div>
+      <div class="sz-field"><label>Condition Value</label><input class="br-input" name="cond_value" placeholder="final_delivery"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Action Target / Message</label><input class="br-input" name="message" placeholder="Deliverable {{title}} moved to {{stage}}"></div>
+      <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Automation Rule</button></div>
+    </form>
+  </div>
+
+  <div class="br-card">
+    <h3 style="margin:0 0 12px;font-size:15px;">Configured Rules ({{ rules | length }})</h3>
+    <div class="br-table-wrap">
+      <table class="br-table">
+        <thead><tr><th>Rule</th><th>Trigger</th><th>Action</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for r in rules %}
+          <tr>
+            <td><strong>{{ r.name }}</strong></td>
+            <td><code>{{ r.trigger_event }}</code></td>
+            <td><span class="br-badge accent">{{ r.action_type }}</span></td>
+            <td><span class="br-badge {{ 'ok' if r.is_enabled else '' }}">{{ 'Enabled' if r.is_enabled else 'Disabled' }}</span></td>
+            <td><button class="br-btn" style="padding:4px 8px;font-size:11px;" onclick="toggleRule({{ r.id }})">Toggle</button></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="sz-empty">No automation rules yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="br-card" style="margin-top:16px;">
+  <h3 style="margin:0 0 12px;font-size:15px;">Execution &amp; Dead-Letter Log</h3>
+  <div class="br-table-wrap">
+    <table class="br-table">
+      <thead><tr><th>ID</th><th>Rule</th><th>Trigger</th><th>Status</th><th>Retries</th><th>Error</th><th>Created</th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+        <tr>
+          <td>#{{ run.id }}</td>
+          <td>{{ run.rule_name }}</td>
+          <td><code>{{ run.trigger_event }}</code></td>
+          <td><span class="br-badge {{ 'ok' if run.status == 'succeeded' else ('danger' if run.status == 'dead_letter' else 'warn') }}">{{ run.status }}</span></td>
+          <td>{{ run.retry_count }}</td>
+          <td style="font-size:12px;color:var(--text-secondary);">{{ run.last_error or '—' }}</td>
+          <td>{{ run.created_at | dhaka }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="sz-empty">No automation runs recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById('rule-form').onsubmit = function (e) {
+  e.preventDefault();
+  var f = this;
+  var cond = f.cond_field.value.trim() ? { field: f.cond_field.value.trim(), op: 'eq', value: f.cond_value.value.trim() } : {};
+  window.szFetch('/api/automations/rules', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: f.name.value,
+      trigger_event: f.trigger_event.value,
+      action_type: f.action_type.value,
+      condition_json: cond,
+      action_config_json: { message: f.message.value }
+    })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) { window.szToast('Rule saved'); location.reload(); }
+    else window.szToast(d.error || 'Error', 'error');
+  });
+};
+function toggleRule(id) {
+  window.szFetch('/api/automations/rules/' + id + '/toggle', { method: 'POST', body: '{}' }).then(function () { location.reload(); });
+}
+function runDue() {
+  window.szFetch('/api/automations/run-due', { method: 'POST', body: '{}' }).then(function (r) { return r.json(); }).then(function (d) {
+    window.szToast('Processed ' + d.processed + ' queued runs');
+    location.reload();
+  });
+}
+</script>
+{% endblock %}
