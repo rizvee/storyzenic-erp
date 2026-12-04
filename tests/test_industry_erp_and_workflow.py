@@ -178,13 +178,32 @@ def test_client_style_memory_webhooks_and_mcp_bridge(app, client):
         "author_name": "Client Producer",
         "comment": "Animate stat card on beat.",
     }
-    w1 = client.post("/api/v1/webhooks/review", json=wb_payload)
+    import hashlib, hmac, json as _json, os, time
+    os.environ["FRAMEIO_WEBHOOK_SECRET"] = "test-review-secret"
+    os.environ["SLACK_SIGNING_SECRET"] = "test-slack-secret"
+
+    def _signed_review(payload):
+        raw = _json.dumps(payload).encode()
+        ts = str(int(time.time()))
+        sig = hmac.new(b"test-review-secret", ts.encode() + b"." + raw, hashlib.sha256).hexdigest()
+        return client.post("/api/v1/webhooks/review", data=raw, content_type="application/json",
+                           headers={"X-Review-Timestamp": ts, "X-Review-Signature": sig})
+
+    w1 = _signed_review(wb_payload)
     assert w1.status_code == 201
-    w2 = client.post("/api/v1/webhooks/review", json=wb_payload)
+    w2 = _signed_review(wb_payload)
     assert w2.status_code == 200
     assert w2.get_json().get("deduplicated") is True
 
-    sl_res = client.post("/api/v1/webhooks/slack/actions", json={"action": "sla_status"})
+    with app.app_context():
+        from app.db import db_cursor
+        with db_cursor(commit=True) as cur:
+            cur.execute("INSERT INTO slack_user_links (user_id, slack_user_id) VALUES (%s, 'U_TEST_OWNER') ON CONFLICT (user_id) DO NOTHING", (owner["id"],))
+    slack_raw = _json.dumps({"action": "sla_status", "slack_user_id": "U_TEST_OWNER"}).encode()
+    s_ts = str(int(time.time()))
+    s_sig = "v0=" + hmac.new(b"test-slack-secret", f"v0:{s_ts}:".encode() + slack_raw, hashlib.sha256).hexdigest()
+    sl_res = client.post("/api/v1/webhooks/slack/actions", data=slack_raw, content_type="application/json",
+                         headers={"X-Slack-Request-Timestamp": s_ts, "X-Slack-Signature": s_sig})
     assert sl_res.status_code == 200
     assert "at_risk_count" in sl_res.get_json()
 
@@ -229,3 +248,4 @@ def test_client_style_memory_webhooks_and_mcp_bridge(app, client):
     )
     assert call_ed.status_code == 200
     assert len(call_ed.get_json()["result"]["content"][0]["json"]["editors"]) >= 1
+

@@ -51,6 +51,12 @@ services:
     volumes:
       - .:/app
     command: ["python", "worker.py"]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/worker_healthy && [ $$(( $$(date +%s) - $$(stat -c %Y /tmp/worker_healthy) )) -lt 300 ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
 
   caddy:
     image: caddy:2-alpine

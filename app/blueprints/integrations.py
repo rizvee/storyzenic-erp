@@ -32,7 +32,7 @@ from app.audit import log_audit
 from app.db import db_cursor, query_all, query_one
 from app.mcp_server import MCP_TOOLS, generate_mcp_token
 from app.plugin_registry import ALLOWLISTED_HANDLERS, execute_plugin
-from app.rbac import require_module
+from app.rbac import ROLE_OWNER, require_module
 from app.utils import utc_now
 
 integrations_bp = Blueprint("integrations", __name__)
@@ -300,7 +300,9 @@ def api_framer_replay():
 @require_module("integrations", "edit")
 def api_link_telegram_user():
     data = request.get_json(silent=True) or {}
-    uid = data.get("user_id")
+    uid = data.get("user_id") or g.current_user["id"]
+    if g.current_user["designation_code"] != ROLE_OWNER:
+        uid = g.current_user["id"]  # non-owners may only bind their own Telegram identity
     tg_id = (data.get("telegram_user_id") or "").strip()
     if not uid or not tg_id:
         return jsonify({"error": "user_id and telegram_user_id required"}), 400
@@ -395,6 +397,8 @@ def api_create_mcp_token():
     data = request.get_json(silent=True) or {}
     label = (data.get("label") or "").strip()
     user_id = data.get("user_id") or g.current_user["id"]
+    if g.current_user["designation_code"] != ROLE_OWNER:
+        user_id = g.current_user["id"]  # non-owners may only mint tokens for themselves
     allowed = [t for t in (data.get("allowed_tools") or list(MCP_TOOLS.keys())) if t in MCP_TOOLS]
     if not label:
         return jsonify({"error": "Token label is required"}), 400
@@ -428,15 +432,29 @@ def api_revoke_mcp_token(token_id: int):
 # ---------------------------------------------------------------------------
 # Frame.io / Framer Review Webhook & Slack Interactive Actions Bridge
 # ---------------------------------------------------------------------------
+WEBHOOK_REPLAY_WINDOW_SEC = 300
+
+
 def _verify_hmac(secret: str, raw_body: bytes, sig_header: str) -> bool:
-    if not secret:
-        return True  # Sandbox / unconfigured secret permits test validation unless configured
-    if not sig_header:
+    """Constant-time HMAC-SHA256 check. Fails closed when secret or signature is missing."""
+    import hmac as _hmac
+
+    if not secret or not sig_header:
         return False
     clean_sig = sig_header.replace("sha256=", "").strip()
-    expected = hashlib.sha256(secret.encode("utf-8") + raw_body).hexdigest()
-    expected_hmac = __import__("hmac").new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return __import__("hmac").compare_digest(expected_hmac, clean_sig) or __import__("hmac").compare_digest(expected, clean_sig)
+    expected = _hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return _hmac.compare_digest(expected, clean_sig)
+
+
+def _timestamp_fresh(ts_raw: str) -> bool:
+    """Reject missing/non-numeric timestamps and anything outside the replay window."""
+    import time as _time
+
+    try:
+        ts = int(str(ts_raw).strip())
+    except (TypeError, ValueError):
+        return False
+    return abs(_time.time() - ts) <= WEBHOOK_REPLAY_WINDOW_SEC
 
 
 @integrations_bp.route("/api/v1/webhooks/review", methods=["POST"])
@@ -452,7 +470,13 @@ def webhook_review_event():
     if not secret and conn and conn.get("credentials_encrypted"):
         sec = decrypt_credentials(conn["credentials_encrypted"])
         secret = (sec.get("webhook_secret") or sec.get("client_secret") or "").strip()
-    if secret and not _verify_hmac(secret, raw, sig):
+    if not secret:
+        return jsonify({"error": "Review webhook signing secret is not configured"}), 503
+    ts_hdr = request.headers.get("X-Review-Timestamp") or request.headers.get("X-Frameio-Timestamp") or ""
+    if not _timestamp_fresh(ts_hdr):
+        return jsonify({"error": "Missing or stale webhook timestamp"}), 401
+    signed = ts_hdr.encode("utf-8") + b"." + raw
+    if not _verify_hmac(secret, signed, sig) and not _verify_hmac(secret, raw, sig):
         return jsonify({"error": "Invalid review webhook signature"}), 401
 
     data = request.get_json(silent=True) or {}
@@ -527,17 +551,31 @@ def webhook_slack_interactive():
         sec = decrypt_credentials(conn["credentials_encrypted"])
         signing_secret = (sec.get("client_secret") or sec.get("signing_secret") or "").strip()
 
-    if signing_secret and (not conn or not conn.get("sandbox_mode", True)):
-        basestring = f"v0:{ts}:{raw.decode('utf-8', errors='ignore')}".encode("utf-8")
-        expected = "v0=" + _hmac.new(signing_secret.encode("utf-8"), basestring, hashlib.sha256).hexdigest()
-        if not sig or not _hmac.compare_digest(expected, sig):
-            return jsonify({"error": "Invalid Slack signature"}), 401
+    if not signing_secret:
+        return jsonify({"error": "Slack signing secret is not configured"}), 503  # fail closed, never bypass via sandbox_mode
+    if not _timestamp_fresh(ts):
+        return jsonify({"error": "Missing or stale Slack timestamp"}), 401
+    basestring = f"v0:{ts}:{raw.decode('utf-8', errors='ignore')}".encode("utf-8")
+    expected = "v0=" + _hmac.new(signing_secret.encode("utf-8"), basestring, hashlib.sha256).hexdigest()
+    if not sig or not _hmac.compare_digest(expected, sig):
+        return jsonify({"error": "Invalid Slack signature"}), 401
 
     data = request.get_json(silent=True) or {}
     action = (data.get("action") or data.get("command") or "").strip().lower()
-    actor = query_one("SELECT u.id, u.full_name FROM users u WHERE u.email = %s AND u.status = 'active'", ((data.get("actor_email") or "pm@storyzenic.com").strip(),))
+    # Bind the action to a verified Slack identity link; never trust a self-declared actor_email.
+    slack_uid = str(data.get("slack_user_id") or data.get("user_id") or "").strip()
+    actor = None
+    if slack_uid:
+        actor = query_one(
+            """
+            SELECT u.id, u.full_name FROM slack_user_links sl
+            JOIN users u ON u.id = sl.user_id
+            WHERE sl.slack_user_id = %s AND sl.is_active = TRUE AND u.status = 'active'
+            """,
+            (slack_uid,),
+        )
     if not actor:
-        actor = query_one("SELECT u.id, u.full_name FROM users u JOIN designations d ON d.id = u.designation_id WHERE d.code IN ('pm', 'owner') ORDER BY u.id LIMIT 1")
+        return jsonify({"error": "Slack user is not linked to an active ERP account"}), 403
 
     if action in ("sla_status", "/sz-sla"):
         rows = query_all("SELECT id, title, stage, sla_status FROM deliverables WHERE sla_status IN ('at_risk', 'overdue') AND stage <> 'final_delivery' LIMIT 8")
@@ -557,7 +595,7 @@ def webhook_slack_interactive():
             return jsonify({"error": "No employee profile for Slack user"}), 404
         with db_cursor(commit=True) as cur:
             cur.execute(
-                "INSERT INTO attendance_days (employee_id, work_date, status, note) VALUES (%s, CURRENT_DATE, 'remote_pending', 'Slack remote check-in') ON CONFLICT (employee_id, work_date) DO UPDATE SET status = 'remote_pending' RETURNING *",
+                "INSERT INTO attendance_days (employee_id, work_date, status, source) VALUES (%s, CURRENT_DATE, 'remote_pending', 'slack') ON CONFLICT (employee_id, work_date) DO UPDATE SET status = 'remote_pending', source = 'slack' WHERE attendance_days.status IN ('absent', 'remote_pending') AND attendance_days.locked_by_payroll = FALSE RETURNING *",
                 (emp["id"],),
             )
             att = cur.fetchone()
