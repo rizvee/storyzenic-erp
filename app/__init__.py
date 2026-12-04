@@ -147,7 +147,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         if getattr(g, "request_id", None):
             resp.headers["X-Request-ID"] = g.request_id
         if request.path.startswith("/static/") and resp.status_code == 200:
-            resp.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return resp
 
     @app.context_processor

@@ -4,10 +4,13 @@ set -euo pipefail
 # StoryZenic Digital ERP — Encrypted Daily Offsite PostgreSQL Backup (Google Drive via rclone)
 COMPOSE_DIR="${COMPOSE_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 if [ -f "$COMPOSE_DIR/.env" ]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$COMPOSE_DIR/.env"
-  set +a
+  while IFS='=' read -r _k _v; do
+    _k="${_k%%#*}"
+    _k="$(printf '%s' "$_k" | tr -d '\r' | xargs)"
+    [ -z "$_k" ] && continue
+    _v="$(printf '%s' "$_v" | tr -d '\r')"
+    export "$_k=$_v"
+  done < "$COMPOSE_DIR/.env"
 fi
 
 BACKUP_ROOT="${BACKUP_ROOT:-$COMPOSE_DIR/backups}"

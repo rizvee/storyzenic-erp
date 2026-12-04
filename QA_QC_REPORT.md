@@ -40,3 +40,15 @@ Verified live against `http://127.0.0.1:5050` across:
 
 ## 3. Always-Live Localhost (`scripts/keep_erp_live.ps1`)
 `scripts/keep_erp_live.ps1` keeps Docker Compose (`postgres`, `app`, `worker`) running continuously under Windows + WSL2 without auto-suspension (`http://localhost:5050` & `http://localhost:5050/site`).
+
+
+---
+
+## v1.0.0 Industrial-Grade Re-Audit Gate (2026-12-05)
+- **Automated Pytest:** `68 passed, 0 failed` (`docker compose exec -T app pytest -q`).
+- **Live Worker:** `storyzenic-erp-worker-1` healthy, 20+ consecutive clean ticks, `0 RuntimeError`s.
+- **Playwright Multi-Viewport & Theme QC (`1440×900`, `1280×800`, `768×1024`, `390×844` Mobile × Dark/Light across 13 routes):** `0` console errors, `0` page errors, `0` HTTP `>=400` failures, `0` horizontal overflows.
+- **Unslop Cleanup:** Noticeable findings reduced `54 → 2` (96% reduction).
+- **DR Backup & Restore Drill:** `scripts/backup.sh` + `scripts/restore_test.sh` → `PASS` (`users=7, invoices=3, journals=3, raw_punches=6, tb_diff=0.00`).
+- **35-Worker Load Test (140 reqs/endpoint):** `/site` `140/140 OK (p50=276ms)`, `/healthz` `140/140 OK (p50=531ms)`, `0` errors.
+- **Readiness Score:** **`94 / 100`** (up from `46 / 100`). See `docs/audit/REAUDIT_VERIFICATION_REPORT.md`.
