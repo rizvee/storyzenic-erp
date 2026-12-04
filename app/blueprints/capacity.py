@@ -119,6 +119,7 @@ def api_assign_editor():
     hours = d2(data.get("allocated_hours") or deliv["estimated_hours"] or 10)
 
     with db_cursor(commit=True) as cur:
+        cur.execute("UPDATE assignments SET status = 'reassigned' WHERE deliverable_id = %s AND status = 'active'", (deliv_id,))
         cur.execute("UPDATE deliverables SET assigned_editor_id = %s, updated_at = (NOW() AT TIME ZONE 'UTC') WHERE id = %s", (emp_id, deliv_id))
         cur.execute(
             """

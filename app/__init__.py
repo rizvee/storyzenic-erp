@@ -1,8 +1,12 @@
 """StoryZenic Digital ERP — Flask Application Factory."""
 from __future__ import annotations
 
+import json
+import logging
 import os
 import secrets
+import uuid
+from urllib.parse import urlparse
 from datetime import timedelta
 
 from dotenv import load_dotenv
@@ -67,16 +71,37 @@ def create_app(test_config: dict | None = None) -> Flask:
     def dhaka_filter(dt):
         return fmt_dhaka(dt)
 
+    # Structured JSON logger for production observability
+    _req_logger = logging.getLogger("storyzenic.http")
+    if not _req_logger.handlers:
+        _h = logging.StreamHandler()
+        _h.setFormatter(logging.Formatter("%(message)s"))
+        _req_logger.addHandler(_h)
+        _req_logger.setLevel(logging.INFO)
+
+    _pub_host = (urlparse(app.config["PUBLIC_SITE_URL"]).hostname or "storyzenic.com").lower().rstrip(".")
+    _public_hosts = {_pub_host, f"www.{_pub_host.removeprefix('www.')}"}
+    _allowed_app_hosts = {
+        h.strip().lower().rstrip(".")
+        for h in (os.environ.get("ALLOWED_APP_HOSTS") or "app.storyzenic.com,localhost,127.0.0.1,testserver").split(",")
+        if h.strip()
+    }
+
     @app.before_request
     def load_user_and_verify_csrf():
-        # Strict Same-Server Dual-Host Isolation: public website domain serves only /site, /static, /api/public, /sign, /healthz
-        req_host = (request.host or "").split(":")[0].lower()
-        if req_host in ("storyzenic.com", "www.storyzenic.com"):
-            allowed_public = (
-                request.path in ("/", "/site", "/healthz")
-                or request.path.startswith(("/static/", "/api/public/v1/website/", "/sign/"))
-            )
-            if not allowed_public:
+        g.request_id = (request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]).strip()[:64]
+
+        # Strict Same-Server Dual-Host Isolation (normalize trailing dot to prevent storyzenic.com. bypass)
+        req_host = (request.host or "").split(":")[0].lower().rstrip(".")
+        is_public_route = (
+            request.path in ("/", "/site", "/healthz", "/robots.txt", "/sitemap.xml", "/llms.txt")
+            or request.path.startswith(("/static/", "/api/public/v1/website/", "/sign/"))
+        )
+        if req_host in _public_hosts:
+            if not is_public_route:
+                abort(404)
+        elif req_host and req_host not in _allowed_app_hosts and not app.config.get("TESTING"):
+            if not is_public_route:
                 abort(404)
 
         g.current_user = None
@@ -118,6 +143,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         else:
             resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if getattr(g, "request_id", None):
+            resp.headers["X-Request-ID"] = g.request_id
+        if request.path.startswith("/static/") and resp.status_code == 200:
+            resp.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
         return resp
 
     @app.context_processor
@@ -130,22 +159,63 @@ def create_app(test_config: dict | None = None) -> Flask:
             "csrf_token": ensure_csrf_token,
         }
 
+    def _wants_json() -> bool:
+        return request.path.startswith("/api/") or "/api/" in request.path or request.is_json
+
     @app.route("/healthz")
     def healthz():
-        row = query_one("SELECT 1 AS ok")
-        return jsonify({"status": "ok", "db": bool(row and row["ok"] == 1)})
+        try:
+            row = query_one("SELECT 1 AS ok")
+            ok = bool(row and row["ok"] == 1)
+            return jsonify({"status": "ok" if ok else "degraded", "db": ok}), (200 if ok else 503)
+        except Exception as exc:
+            _req_logger.error(json.dumps({"event": "healthz_error", "request_id": getattr(g, "request_id", ""), "error": str(exc)}))
+            return jsonify({"status": "error", "db": False}), 503
+
+    @app.errorhandler(400)
+    def err_400(e):
+        msg = getattr(e, "description", "Bad request")
+        if _wants_json():
+            return jsonify({"error": msg, "request_id": getattr(g, "request_id", "")}), 400
+        return render_template("errors/500.html", status_code=400, heading="Bad Request", message=msg), 400
 
     @app.errorhandler(403)
     def err_403(e):
-        if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
-            return jsonify({"error": getattr(e, "description", "Forbidden")}), 403
+        if _wants_json():
+            return jsonify({"error": getattr(e, "description", "Forbidden"), "request_id": getattr(g, "request_id", "")}), 403
         return render_template("errors/403.html", message=getattr(e, "description", "Access denied")), 403
 
     @app.errorhandler(404)
     def err_404(e):
-        if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
-            return jsonify({"error": "Not found"}), 404
+        if _wants_json():
+            return jsonify({"error": "Not found", "request_id": getattr(g, "request_id", "")}), 404
         return render_template("errors/404.html"), 404
+
+    @app.errorhandler(405)
+    def err_405(e):
+        if _wants_json():
+            return jsonify({"error": "Method not allowed", "request_id": getattr(g, "request_id", "")}), 405
+        return render_template("errors/500.html", status_code=405, heading="Method Not Allowed", message="This HTTP method is not allowed on this route."), 405
+
+    @app.errorhandler(413)
+    def err_413(e):
+        msg = "Request payload exceeds the 2MB limit."
+        if _wants_json():
+            return jsonify({"error": msg, "request_id": getattr(g, "request_id", "")}), 413
+        return render_template("errors/500.html", status_code=413, heading="Payload Too Large", message=msg), 413
+
+    @app.errorhandler(500)
+    def err_500(e):
+        _req_logger.error(json.dumps({
+            "event": "unhandled_500",
+            "request_id": getattr(g, "request_id", ""),
+            "path": request.path,
+            "method": request.method,
+            "error": str(e),
+        }))
+        if _wants_json():
+            return jsonify({"error": "Internal server error", "request_id": getattr(g, "request_id", "")}), 500
+        return render_template("errors/500.html", status_code=500, heading="Internal Server Error", message="An unexpected error occurred."), 500
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(core_bp)

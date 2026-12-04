@@ -29,8 +29,8 @@ def test_csrf_enforced_on_post(client):
         ("owner@storyzenic.com", "StoryZenic!2026", {"crm", "production", "accounting", "payroll", "attendance", "admin", "audit"}, {"portal"}),
         ("accounts@storyzenic.com", "Accounts!2026", {"accounting", "subscriptions", "payroll", "admin"}, {"crm", "production", "audit", "portal"}),
         ("pm@storyzenic.com", "PM!2026", {"clients", "production", "capacity", "attendance", "admin"}, {"accounting", "payroll", "audit", "portal"}),
-        ("editor@storyzenic.com", "Editor!2026", {"production", "attendance", "payroll", "admin"}, {"crm", "accounting", "audit", "portal"}),
-        ("bd@storyzenic.com", "BD!2026", {"crm", "clients", "admin"}, {"production", "accounting", "payroll", "audit", "portal"}),
+        ("editor@storyzenic.com", "Editor!2026", {"production", "attendance", "payroll"}, {"crm", "accounting", "admin", "audit", "portal"}),
+        ("bd@storyzenic.com", "BD!2026", {"crm", "clients"}, {"production", "accounting", "payroll", "admin", "audit", "portal"}),
         ("client@creatorhub.example", "Client!2026", {"portal"}, {"crm", "production", "accounting", "payroll", "admin", "audit"}),
     ],
 )

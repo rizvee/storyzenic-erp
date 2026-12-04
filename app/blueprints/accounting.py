@@ -34,6 +34,7 @@ def post_balanced_journal(
     description: str,
     lines: list[dict],
     created_by: int | None,
+    reversed_entry_id: int | None = None,
 ) -> int:
     """Insert a balanced journal_entry + journal_lines; raises ValueError if SUM(debit) != SUM(credit)."""
     total_dr = sum(d2(l.get("debit_bdt", 0)) for l in lines)
@@ -44,11 +45,11 @@ def post_balanced_journal(
     je_num = f"JE-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
     cur.execute(
         """
-        INSERT INTO journal_entries (entry_number, entry_date, reference_type, reference_id, description, created_by)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO journal_entries (entry_number, entry_date, reference_type, reference_id, description, created_by, reversed_entry_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         RETURNING id
         """,
-        (je_num, entry_date, reference_type, reference_id, description, created_by),
+        (je_num, entry_date, reference_type, reference_id, description, created_by, reversed_entry_id),
     )
     je_id = cur.fetchone()["id"]
     for l in lines:
@@ -83,6 +84,9 @@ def execute_invoice_void(cur, invoice_id: int, approver_id: int, reason: str) ->
         raise ValueError("Invoice not found")
     if inv["status"] == "voided":
         return
+    cur.execute("SELECT COUNT(*) AS c FROM payments WHERE invoice_id = %s AND status = 'posted'", (invoice_id,))
+    if int(cur.fetchone()["c"] or 0) > 0:
+        raise ValueError("Cannot void invoice with posted payments; issue a credit note or refund instead.")
 
     rev_je_id = None
     if inv["journal_entry_id"]:
@@ -109,6 +113,7 @@ def execute_invoice_void(cur, invoice_id: int, approver_id: int, reason: str) ->
                 f"Void reversal for {inv['invoice_number']} ({reason})",
                 rev_lines,
                 approver_id,
+                reversed_entry_id=inv["journal_entry_id"],
             )
 
     cur.execute(
@@ -444,6 +449,9 @@ def api_void_invoice_request(invoice_id: int):
         return jsonify({"error": "Invoice not found"}), 404
     if inv["status"] == "voided":
         return jsonify({"error": "Invoice already voided"}), 409
+    paid_cnt = query_one("SELECT COUNT(*) AS c FROM payments WHERE invoice_id = %s AND status = 'posted'", (invoice_id,))
+    if paid_cnt and int(paid_cnt["c"] or 0) > 0:
+        return jsonify({"error": "Cannot void invoice with posted payments; issue a credit note or refund instead."}), 409
     data = request.get_json(silent=True) or {}
     reason = (data.get("reason") or "").strip()
     if not reason:

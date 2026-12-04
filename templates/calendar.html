@@ -46,13 +46,13 @@
   <div class="sz-modal">
     <h3 style="margin-top:0;">Schedule Studio Event</h3>
     <form id="cal-event-form" class="sz-form-grid">
-      <div class="sz-field" style="grid-column:1/-1;"><label>Event Title *</label><input class="br-input" name="title" required placeholder="Q4 Channel Strategy Shoot"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Event Title *</label><input class="br-input" name="title" required placeholder="Q4 Channel Strategy Shoot" aria-label="Q4 Channel Strategy Shoot"></div>
       <div class="sz-field"><label>Category</label>
         <select class="br-select" name="category">
           {% for ck, cl, clr in categories %}<option value="{{ ck }}">{{ cl }}</option>{% endfor %}
         </select>
       </div>
-      <div class="sz-field"><label>Location / Meet Link</label><input class="br-input" name="location_or_link" placeholder="Google Meet / Studio Bay 1"></div>
+      <div class="sz-field"><label>Location / Meet Link</label><input class="br-input" name="location_or_link" placeholder="Google Meet / Studio Bay 1" aria-label="Google Meet / Studio Bay 1"></div>
       <div class="sz-field"><label>Start (Local/ISO) *</label><input class="br-input" name="start_at" id="ev-start-in" type="datetime-local" required></div>
       <div class="sz-field"><label>End (Local/ISO) *</label><input class="br-input" name="end_at" id="ev-end-in" type="datetime-local" required></div>
       <div class="sz-field"><label>Linked Deliverable</label>

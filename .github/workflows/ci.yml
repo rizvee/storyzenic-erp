@@ -1,0 +1,65 @@
+name: StoryZenic ERP CI
+
+on:
+  push:
+    branches: ["main", "hardening/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test-and-security:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_DB: storyzenic_erp
+          POSTGRES_USER: storyzenic
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U storyzenic -d storyzenic_erp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt pip-audit
+
+      - name: Run Pytest suite
+        env:
+          DATABASE_URL: postgresql://storyzenic:ci_test_password@localhost:5432/storyzenic_erp
+          TEST_DATABASE_URL: postgresql://storyzenic:ci_test_password@localhost:5432/storyzenic_test
+          SECRET_KEY: ci-test-secret-key-not-for-production-0001
+          INTEGRATION_ENCRYPTION_KEY: ci-test-encryption-key-not-for-production-0002
+          DEVICE_PUSH_SHARED_SALT: ci-test-device-salt-0003
+        run: pytest -v
+
+      - name: Dependency vulnerability scan (pip-audit)
+        continue-on-error: true
+        run: pip-audit -r requirements.txt
+
+      - name: Public-repo secret hygiene scan
+        run: |
+          if git ls-files | grep -E '^\.env(\.|$)' | grep -v '^\.env\.example$'; then
+            echo "ERROR: .env file tracked in git!" >&2
+            exit 1
+          fi
+          if git grep -nE '(ghp_[A-Za-z0-9]{36}|sk-[A-Za-z0-9]{32,}|AGE-SECRET-KEY-1[A-Z0-9]+|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)' -- ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Potential secret detected in repository!" >&2
+            exit 1
+          fi
+          echo "Secret hygiene scan passed."

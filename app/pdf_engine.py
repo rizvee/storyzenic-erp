@@ -3,7 +3,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from pathlib import Path
 from fpdf import FPDF
+
+FONTS_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts"
+
+
+def _has_unicode_fonts() -> bool:
+    return (FONTS_DIR / "NotoSans-Regular.ttf").exists()
+
+
+def _safe_text(val: Any, unicode_ready: bool = False) -> str:
+    if unicode_ready:
+        return "" if val is None else str(val)
+    return _ascii(val)
 
 
 def _ascii(val: Any) -> str:

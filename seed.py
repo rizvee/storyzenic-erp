@@ -65,7 +65,7 @@ ROLE_MATRIX = {
         "assets": (True, True, False, False),
         "bi": (True, False, False, False),
         "wiki": (True, True, True, False),
-        "admin": (True, True, False, True),
+        "admin": (True, True, False, False),
     },
     "editor": {
         "calendar": (True, True, True, False),
@@ -73,7 +73,6 @@ ROLE_MATRIX = {
         "attendance": (True, True, False, False),
         "payroll": (True, False, False, False),
         "wiki": (True, False, False, False),
-        "admin": (True, True, False, False),
     },
     "bd": {
         "calendar": (True, True, True, False),
@@ -81,7 +80,6 @@ ROLE_MATRIX = {
         "clients": (True, True, False, False),
         "website": (True, True, True, False),
         "wiki": (True, False, False, False),
-        "admin": (True, True, False, False),
     },
     "client": {
         "portal": (True, True, True, True),

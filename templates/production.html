@@ -207,7 +207,7 @@
           {% for p in projects %}<option value="{{ p.id }}">{{ p.company_name }} — {{ p.title }}</option>{% endfor %}
         </select>
       </div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Title *</label><input class="br-input" name="title" required placeholder="EP16: Macro Liquidity Deep Dive"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Title *</label><input class="br-input" name="title" required placeholder="EP16: Macro Liquidity Deep Dive" aria-label="EP16: Macro Liquidity Deep Dive"></div>
       <div class="sz-field"><label>Editor</label>
         <select class="br-select" name="assigned_editor_id">
           <option value="">Unassigned</option>
@@ -217,7 +217,7 @@
       <div class="sz-field"><label>SLA Turnaround (hours)</label><input class="br-input" name="sla_hours" type="number" value="48"></div>
       <div class="sz-field"><label>Est. Hours</label><input class="br-input" name="estimated_hours" type="number" step="0.5" value="12"></div>
       <div class="sz-field"><label>Finished Minutes</label><input class="br-input" name="finished_minutes" type="number" step="0.5" value="15"></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Raw Footage Link (Drive/Dropbox)</label><input class="br-input" name="raw_footage_url" type="url" placeholder="https://drive.google.com/..."></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Raw Footage Link (Drive/Dropbox)</label><input class="br-input" name="raw_footage_url" type="url" placeholder="https://drive.google.com/..." aria-label="https://drive.google.com/..."></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
         <button type="button" class="br-btn" onclick="document.getElementById('deliv-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Create Deliverable</button>
@@ -242,8 +242,8 @@
         </select>
       </div>
       <div class="sz-field"><label>Version Label</label><input class="br-input" name="version_label" value="v2" required></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>External URL (http/https only) *</label><input class="br-input" name="url" type="url" required placeholder="https://frame.io/presentations/..."></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Access Note</label><input class="br-input" name="access_note" placeholder="Password / cut timestamp notes"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>External URL (http/https only) *</label><input class="br-input" name="url" type="url" required placeholder="https://frame.io/presentations/..." aria-label="https://frame.io/presentations/..."></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Access Note</label><input class="br-input" name="access_note" placeholder="Password / cut timestamp notes" aria-label="Password / cut timestamp notes"></div>
       <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
         <button type="button" class="br-btn" onclick="document.getElementById('link-modal').classList.remove('open')">Cancel</button>
         <button type="submit" class="br-btn br-btn-primary">Save Link</button>

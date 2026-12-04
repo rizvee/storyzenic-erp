@@ -453,7 +453,7 @@ def mcp_endpoint():
     if method == "tools/list":
         visible = []
         for name, spec in MCP_TOOLS.items():
-            if allowed_list and name not in allowed_list:
+            if name not in allowed_list:
                 continue
             if has_permission(user, spec["module"], spec["action"]):
                 visible.append({"name": name, "description": spec["description"], "inputSchema": spec["inputSchema"]})
@@ -465,7 +465,7 @@ def mcp_endpoint():
         spec = MCP_TOOLS.get(tname)
         if not spec:
             return jsonify({"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}}), 404
-        if allowed_list and tname not in allowed_list:
+        if tname not in allowed_list:
             return jsonify({"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32003, "message": f"Token scope excludes tool '{tname}'"}}), 403
         if not has_permission(user, spec["module"], spec["action"]):
             return jsonify({"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32003, "message": f"RBAC denied: {spec['module']}.{spec['action']}"}}), 403

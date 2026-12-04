@@ -144,8 +144,8 @@ html[data-theme="light"] .sz-lockup-dark { display: none !important; }
   padding: 4px 11px;
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-weight: 600;
   color: var(--brand-yellow);
 }
 [data-theme="light"] .sz-eyebrow {
@@ -465,8 +465,8 @@ html[data-theme="light"] .sz-lockup-dark { display: none !important; }
 .br-table th {
   text-align: left;
   font-size: 10.5px;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-weight: 600;
   color: var(--text-muted);
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-subtle);
@@ -491,7 +491,7 @@ html[data-theme="light"] .sz-lockup-dark { display: none !important; }
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   background: var(--br-tag-bg);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -626,8 +626,8 @@ body.br-side.br-side-mini { --br-side-w: 70px; }
   cursor: pointer;
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-weight: 600;
   color: var(--text-muted);
   border-radius: 8px;
 }
@@ -681,7 +681,7 @@ body.br-side.br-side-mini { --br-side-w: 70px; }
 }
 .sz-drop-item:hover { background: var(--bg-elevated); color: var(--brand-yellow); }
 .sz-drop-div { height: 1px; background: var(--border-subtle); margin: 6px 0; }
-.sz-drop-hdr { font-size: 11px; font-weight: 700; color: var(--text-muted); padding: 4px 10px 6px; text-transform: uppercase; letter-spacing: 0.08em; }
+.sz-drop-hdr { font-size: 11px; font-weight: 700; color: var(--text-muted); padding: 4px 10px 6px; font-weight: 600; letter-spacing: 0.02em; }
 .br-nav-item {
   display: flex;
   align-items: center;
@@ -996,4 +996,89 @@ body.br-side.br-side-mini { --br-side-w: 70px; }
   body.br-side { padding-left: 0 !important; background: #fff !important; color: #111 !important; }
   .br-card { border: none !important; box-shadow: none !important; background: #fff !important; }
   .sz-md, .sz-md p, .sz-md li, .sz-md td { color: #111 !important; }
+}
+
+
+/* P1-17 Industrial Hardening: Light Mode WCAG >= 4.5:1 Contrast & Mobile 390px Zero-Overflow */
+html, body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+.sz-shell, .sz-main, .sz-content, .br-card, .sz-topbar {
+  min-width: 0;
+  max-width: 100%;
+}
+.br-table-wrap, .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.br-card > table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* High-contrast Light Mode overrides (>= 4.5:1 WCAG AA on all pills, badges, table headers) */
+html[data-theme="light"] {
+  --text-muted: #475569;
+  --accent-text: #6b5300;
+}
+html[data-theme="light"] .sz-cmd-pill {
+  background: #e2e8f0;
+  color: #0f172a !important;
+  border-color: #94a3b8;
+}
+html[data-theme="light"] .sz-cmd-pill kbd {
+  background: #ffffff;
+  color: #0f172a !important;
+  border-color: #94a3b8;
+}
+html[data-theme="light"] .br-pill,
+html[data-theme="light"] .br-btn-primary {
+  background: #11161f !important;
+  color: #fff33e !important;
+  border-color: #11161f !important;
+}
+html[data-theme="light"] .br-badge.accent,
+html[data-theme="light"] .br-badge-accent {
+  background: #fef08a !important;
+  color: #1e293b !important;
+  border-color: #ca8a04 !important;
+}
+html[data-theme="light"] th {
+  color: #334155 !important;
+}
+
+@media (max-width: 768px) {
+  .sz-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px !important;
+    height: auto !important;
+  }
+  .sz-topbar-right, .sz-page-head, .sz-tabs, .sz-toolbar, .br-header-actions {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    max-width: 100% !important;
+  }
+  .sz-content {
+    padding: 12px !important;
+  }
+  .sz-grid-2, .sz-grid-3, .sz-grid-4, .sz-kpi-grid, .sz-form-grid, .sz-kanban-board, .studio-metrics-grid {
+    grid-template-columns: 1fr !important;
+    max-width: 100% !important;
+  }
+  .sz-cmd-pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .br-modal {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    margin: 12px !important;
+  }
 }

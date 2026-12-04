@@ -469,3 +469,152 @@ class AIGatewayAdapter:
             return {"ok": False, "status": "unconfigured", "message": f"{provider.upper()} key is missing."}
         record_integration_event("ai_gateway", task_type, {"provider": provider, "prompt_len": len(prompt)}, status="queued")
         return {"ok": True, "status": "queued", "provider": provider}
+
+
+# ---------------------------------------------------------------------------
+# P1-18 & P2-22: SSRF Guard, Real OAuth2 Token Exchange & Freemium Email Transport
+# ---------------------------------------------------------------------------
+import base64 as _b64
+import ipaddress
+import smtplib
+import socket
+import ssl
+from email.message import EmailMessage
+from urllib.parse import urlencode as _urlencode, urlparse as _urlparse
+import urllib.request as _urlreq
+
+EMAIL_PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
+    "gmail": {"mode": "smtp", "smtp_host": "smtp.gmail.com", "smtp_port": 587, "use_tls": True, "label": "Gmail (App Password / OAuth2)"},
+    "zoho": {"mode": "smtp", "smtp_host": "smtp.zoho.com", "smtp_port": 587, "use_tls": True, "label": "Zoho Mail (Free Forever Domain)"},
+    "resend": {"mode": "rest", "api_url": "https://api.resend.com/emails", "label": "Resend (3,000/mo free)"},
+    "brevo": {"mode": "rest", "api_url": "https://api.brevo.com/v3/smtp/email", "label": "Brevo (300/day free)"},
+    "mailjet": {"mode": "rest", "api_url": "https://api.mailjet.com/v3.1/send", "label": "Mailjet (200/day free)"},
+    "smtp2go": {"mode": "smtp", "smtp_host": "mail.smtp2go.com", "smtp_port": 2525, "use_tls": True, "label": "SMTP2GO (1,000/mo free)"},
+}
+
+OAUTH_SCOPE_DELIMITERS: dict[str, str] = {
+    "slack": ",",
+    "notion": " ",
+    "google": " ",
+    "gmail": " ",
+    "hubspot": " ",
+    "github": " ",
+}
+
+
+def is_safe_outbound_url(url: str) -> bool:
+    """Block SSRF against loopback, private RFC1918, link-local, metadata (169.254.169.254), and non-HTTP(S) schemes."""
+    try:
+        parsed = _urlparse((url or "").strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        host = parsed.hostname.lower().rstrip(".")
+        if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "metadata.google.internal"):
+            return False
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def exchange_oauth_code(
+    provider: str,
+    token_url: str,
+    client_id: str,
+    client_secret: str,
+    code: str,
+    redirect_uri: str,
+    code_verifier: str = "",
+) -> dict[str, Any]:
+    """Perform a real RFC 6749 OAuth2 authorization_code exchange (with PKCE verifier if present)."""
+    if not is_safe_outbound_url(token_url):
+        raise ValueError("Unsafe or invalid OAuth token_url")
+    body_map = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "client_id": client_id,
+        "client_secret": client_secret,
+    }
+    if code_verifier:
+        body_map["code_verifier"] = code_verifier
+    req = _urlreq.Request(
+        token_url,
+        data=_urlencode(body_map).encode("utf-8"),
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        method="POST",
+    )
+    with _urlreq.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class EmailTransportAdapter:
+    """Real SMTP/TLS + REST API email sender supporting Gmail, Zoho, Resend, Brevo, Mailjet, SMTP2GO."""
+
+    @staticmethod
+    def send(
+        provider: str,
+        to_email: str,
+        subject: str,
+        body_text: str,
+        from_email: str = "",
+        config: dict[str, Any] | None = None,
+        secrets_dict: dict[str, str] | None = None,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        prov = (provider or "gmail").lower().strip()
+        preset = EMAIL_PROVIDER_PRESETS.get(prov, EMAIL_PROVIDER_PRESETS["gmail"])
+        cfg = {**preset, **(config or {})}
+        sec = secrets_dict or {}
+        sender = from_email or cfg.get("from_email") or os.environ.get("EMAIL_FROM", "noreply@storyzenic.com")
+
+        if dry_run or os.environ.get("TESTING") == "1":
+            return {"ok": True, "provider": prov, "mode": cfg["mode"], "dry_run": True, "to": to_email, "subject": subject}
+
+        if cfg["mode"] == "smtp":
+            host = cfg.get("smtp_host") or os.environ.get("SMTP_HOST", "")
+            port = int(cfg.get("smtp_port") or os.environ.get("SMTP_PORT", 587))
+            user = cfg.get("smtp_user") or sec.get("smtp_user") or os.environ.get("SMTP_USER", "")
+            pw = sec.get("smtp_password") or sec.get("app_password") or os.environ.get("SMTP_PASSWORD", "")
+            if not host or not user or not pw:
+                return {"ok": False, "provider": prov, "error": "SMTP host, user, and password are required"}
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = sender
+            msg["To"] = to_email
+            msg.set_content(body_text)
+            ctx = ssl.create_default_context()
+            with smtplib.SMTP(host, port, timeout=15) as srv:
+                srv.ehlo()
+                if cfg.get("use_tls", True):
+                    srv.starttls(context=ctx)
+                    srv.ehlo()
+                srv.login(user, pw)
+                srv.send_message(msg)
+            return {"ok": True, "provider": prov, "mode": "smtp", "to": to_email}
+
+        api_key = sec.get("api_key") or ""
+        if not api_key:
+            return {"ok": False, "provider": prov, "error": f"API key missing for {prov}"}
+        api_url = cfg["api_url"]
+        if prov == "resend":
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            payload = {"from": sender, "to": [to_email], "subject": subject, "text": body_text}
+        elif prov == "brevo":
+            headers = {"api-key": api_key, "Content-Type": "application/json"}
+            payload = {"sender": {"email": sender}, "to": [{"email": to_email}], "subject": subject, "textContent": body_text}
+        elif prov == "mailjet":
+            api_secret = sec.get("api_secret") or ""
+            tok = _b64.b64encode(f"{api_key}:{api_secret}".encode("utf-8")).decode("ascii")
+            headers = {"Authorization": f"Basic {tok}", "Content-Type": "application/json"}
+            payload = {"Messages": [{"From": {"Email": sender}, "To": [{"Email": to_email}], "Subject": subject, "TextPart": body_text}]}
+        else:
+            return {"ok": False, "provider": prov, "error": f"Unsupported REST email provider: {prov}"}
+
+        req = _urlreq.Request(api_url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        with _urlreq.urlopen(req, timeout=15) as resp:
+            return {"ok": True, "provider": prov, "mode": "rest", "status": resp.status, "to": to_email}

@@ -60,6 +60,8 @@ def collect_unified_events(user: dict[str, Any], start_dt: datetime, end_dt: dat
             (end_dt, start_dt),
         )
         for r in rows:
+            if r["category"] == "personal_reminder" and r["created_by"] != user["id"]:
+                continue
             if role == "editor" and r["category"] == "payment_milestone":
                 continue
             link_url = "/"
@@ -89,11 +91,11 @@ def collect_unified_events(user: dict[str, Any], start_dt: datetime, end_dt: dat
 
     # 2. Deliverable Deadlines & SLA Due Dates
     if want("production") and (role in (ROLE_OWNER, "pm", "editor") or has_permission(user, "production", "view")):
-        if role == "editor" and emp_id:
+        if role == "editor":
             drows = query_all(
                 "SELECT d.id, d.title, d.stage, d.sla_status, d.due_at, c.company_name FROM deliverables d JOIN clients c ON c.id = d.client_id WHERE d.assigned_editor_id = %s AND d.due_at BETWEEN %s AND %s",
                 (emp_id, start_dt, end_dt),
-            )
+            ) if emp_id else []
         else:
             drows = query_all(
                 "SELECT d.id, d.title, d.stage, d.sla_status, d.due_at, c.company_name FROM deliverables d JOIN clients c ON c.id = d.client_id WHERE d.due_at BETWEEN %s AND %s",
@@ -208,16 +210,18 @@ def collect_unified_events(user: dict[str, Any], start_dt: datetime, end_dt: dat
                 "editable": False,
             })
         # Programmatic Friday weekly holidays inside window (limit 60 days safety)
+        from app.settings_engine import get_setting as _get_set
+        _wk_hol = str(_get_set("attendance", "weekly_holiday", "Friday") or "Friday").strip()
         cur_d = start_dt.date()
         limit_d = min(end_dt.date(), cur_d + timedelta(days=62))
         while cur_d <= limit_d:
-            if cur_d.strftime("%A") == "Friday":
+            if cur_d.strftime("%A").lower() == _wk_hol.lower():
                 d0 = datetime.combine(cur_d, time(9, 0), tzinfo=timezone.utc)
                 items.append({
                     "id": f"fri-{cur_d.isoformat()}",
                     "layer": "people",
                     "category": "weekly_holiday",
-                    "title": "Weekly Studio Off (Friday)",
+                    "title": f"Weekly Studio Off ({_wk_hol})",
                     "start": d0.isoformat(),
                     "end": (d0 + timedelta(hours=8)).isoformat(),
                     "all_day": True,
@@ -363,6 +367,9 @@ def api_update_event(ev_id: int):
     row = query_one("SELECT * FROM calendar_events WHERE id = %s", (ev_id,))
     if not row:
         return jsonify({"error": "Event not found"}), 404
+    role = g.current_user.get("designation_code")
+    if row["created_by"] != g.current_user["id"] and (row["category"] == "personal_reminder" or role not in (ROLE_OWNER, "pm")):
+        return jsonify({"error": "Forbidden: cannot modify another user's calendar event"}), 403
     title = (data.get("title") or row["title"]).strip()
     start_dt = _parse_dt(data.get("start_at"), row["start_at"])
     end_dt = _parse_dt(data.get("end_at"), row["end_at"])
@@ -384,13 +391,47 @@ def api_update_event(ev_id: int):
 @calendar_bp.route("/calendar/api/events/<int:ev_id>/delete", methods=["POST"])
 @require_module("calendar", "edit")
 def api_delete_event(ev_id: int):
+    existing = query_one("SELECT id, created_by, category FROM calendar_events WHERE id = %s", (ev_id,))
+    if not existing:
+        return jsonify({"error": "Event not found"}), 404
+    role = g.current_user.get("designation_code")
+    if existing["created_by"] != g.current_user["id"] and (existing["category"] == "personal_reminder" or role not in (ROLE_OWNER, "pm")):
+        return jsonify({"error": "Forbidden: cannot delete another user's calendar event"}), 403
     with db_cursor(commit=True) as cur:
         cur.execute("DELETE FROM calendar_events WHERE id = %s RETURNING id", (ev_id,))
-        row = cur.fetchone()
-    if not row:
-        return jsonify({"error": "Event not found"}), 404
     log_audit("calendar_event_deleted", "calendar_event", ev_id)
     return jsonify({"ok": True})
+
+
+def _ics_escape(val: str) -> str:
+    return (
+        str(val or "")
+        .replace("\\", "\\\\")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+        .replace(",", "\\,")
+        .replace(";", "\\;")
+    )
+
+
+def _ics_fold(line: str) -> str:
+    """RFC 5545 75-octet line folding."""
+    raw = line.encode("utf-8")
+    if len(raw) <= 75:
+        return line
+    out = []
+    cur = bytearray()
+    limit = 75
+    for ch in line:
+        b = ch.encode("utf-8")
+        if len(cur) + len(b) > limit:
+            out.append(cur.decode("utf-8"))
+            cur = bytearray(b" ")
+            limit = 75
+        cur.extend(b)
+    if cur:
+        out.append(cur.decode("utf-8"))
+    return "\r\n".join(out)
 
 
 def _build_ics(events: list[dict[str, Any]]) -> str:
@@ -402,21 +443,30 @@ def _build_ics(events: list[dict[str, Any]]) -> str:
         "X-WR-CALNAME:StoryZenic Studio Schedule",
         "X-WR-TIMEZONE:Asia/Dhaka",
     ]
+    stamp = utc_now().strftime("%Y%m%dT%H%M%SZ")
     for ev in events:
         s_dt = datetime.fromisoformat(ev["start"].replace("Z", "+00:00")).astimezone(timezone.utc)
         e_dt = datetime.fromisoformat(ev["end"].replace("Z", "+00:00")).astimezone(timezone.utc)
-        summary = str(ev["title"]).replace("\n", " ").replace(",", "\\,").replace(";", "\\;")
-        loc = str(ev.get("location") or "").replace("\n", " ").replace(",", "\\,")
-        lines.extend([
+        summary = _ics_escape(ev["title"])
+        loc = _ics_escape(ev.get("location") or "")
+        if ev.get("all_day"):
+            dtstart = f"DTSTART;VALUE=DATE:{s_dt.strftime('%Y%m%d')}"
+            end_d = e_dt.date() if e_dt.date() > s_dt.date() else (s_dt.date() + timedelta(days=1))
+            dtend = f"DTEND;VALUE=DATE:{end_d.strftime('%Y%m%d')}"
+        else:
+            dtstart = f"DTSTART:{s_dt.strftime('%Y%m%dT%H%M%SZ')}"
+            dtend = f"DTEND:{e_dt.strftime('%Y%m%dT%H%M%SZ')}"
+        for ln in (
             "BEGIN:VEVENT",
             f"UID:{ev['id']}@storyzenic.com",
-            f"DTSTAMP:{utc_now().strftime('%Y%m%dT%H%M%SZ')}",
-            f"DTSTART:{s_dt.strftime('%Y%m%dT%H%M%SZ')}",
-            f"DTEND:{e_dt.strftime('%Y%m%dT%H%M%SZ')}",
+            f"DTSTAMP:{stamp}",
+            dtstart,
+            dtend,
             f"SUMMARY:{summary}",
             f"LOCATION:{loc}",
             "END:VEVENT",
-        ])
+        ):
+            lines.append(_ics_fold(ln))
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
 

@@ -250,6 +250,29 @@ def api_pay_single_item(item_id: int):
     return jsonify({"ok": True, "journal_entry_id": je_id})
 
 
+def _compute_bd_monthly_tax(monthly_gross_bdt: Decimal, flat_pct: Decimal) -> Decimal:
+    """Compute monthly withholding using flat setting if >0, else progressive module_settings.payroll.tax_slabs_bdt."""
+    if flat_pct > Decimal("0.00"):
+        return d2(monthly_gross_bdt * (flat_pct / Decimal("100.00")))
+    from app.settings_engine import get_setting
+    slabs = get_setting("payroll", "tax_slabs_bdt", []) or []
+    if not slabs:
+        return Decimal("0.00")
+    annual = monthly_gross_bdt * Decimal("12")
+    prev_cap = Decimal("0")
+    annual_tax = Decimal("0")
+    for slab in sorted(slabs, key=lambda x: Decimal(str(x.get("up_to", 0)))):
+        cap = Decimal(str(slab.get("up_to", 0)))
+        pct = Decimal(str(slab.get("percent", 0))) / Decimal("100")
+        if annual <= prev_cap:
+            break
+        taxable = min(annual, cap) - prev_cap
+        if taxable > 0:
+            annual_tax += taxable * pct
+        prev_cap = cap
+    return d2(annual_tax / Decimal("12"))
+
+
 @payroll_bp.route("/payroll/api/runs", methods=["POST"])
 @require_module("payroll", "approve")
 def api_create_payroll_run():
@@ -265,6 +288,7 @@ def api_create_payroll_run():
     employees = query_all("SELECT * FROM employees WHERE status = 'active' ORDER BY id")
     exp_acc = query_one("SELECT id FROM accounts WHERE code = '5000'")
     ppay_acc = query_one("SELECT id FROM accounts WHERE code = '2100'")
+    tds_acc = query_one("SELECT id FROM accounts WHERE code = '2200'")
 
     with db_cursor(commit=True) as cur:
         cur.execute(
@@ -278,6 +302,7 @@ def api_create_payroll_run():
         run = cur.fetchone()
         run_id = run["id"]
         run_total_bdt = Decimal("0.00")
+        run_tax_bdt = Decimal("0.00")
 
         for emp in employees:
             cur.execute(
@@ -325,10 +350,11 @@ def api_create_payroll_run():
             if gross <= Decimal("0.00") and deductions_bdt <= Decimal("0.00"):
                 continue
 
-            tax_bdt = d2(gross * (tax_pct / Decimal("100.00"))) if tax_pct > 0 else Decimal("0.00")
+            tax_bdt = _compute_bd_monthly_tax(gross, tax_pct)
             total_ded = d2(deductions_bdt + tax_bdt)
             net_bdt = max(Decimal("0.00"), d2(gross - total_ded))
             run_total_bdt = d2(run_total_bdt + net_bdt)
+            run_tax_bdt = d2(run_tax_bdt + tax_bdt)
 
             lines: list[dict[str, str]] = []
             if base_bdt > Decimal("0.00"):
@@ -371,17 +397,24 @@ def api_create_payroll_run():
                 )
 
         je_id = None
-        if run_total_bdt > Decimal("0.00"):
+        total_gross_exp = d2(run_total_bdt + run_tax_bdt)
+        if total_gross_exp > Decimal("0.00"):
+            pr_lines = [
+                {"account_id": exp_acc["id"], "debit_bdt": total_gross_exp, "credit_bdt": 0, "currency": "BDT", "amount_fx": total_gross_exp, "fx_rate": 1, "memo": f"Payroll Gross {month_key}"},
+                {"account_id": ppay_acc["id"], "debit_bdt": 0, "credit_bdt": run_total_bdt, "currency": "BDT", "amount_fx": run_total_bdt, "fx_rate": 1, "memo": f"Net Payroll Payable {month_key}"},
+            ]
+            if run_tax_bdt > Decimal("0.00") and tds_acc:
+                pr_lines.append({"account_id": tds_acc["id"], "debit_bdt": 0, "credit_bdt": run_tax_bdt, "currency": "BDT", "amount_fx": run_tax_bdt, "fx_rate": 1, "memo": f"TDS Payable {month_key}"})
+            elif run_tax_bdt > Decimal("0.00"):
+                pr_lines[1]["credit_bdt"] = total_gross_exp
+                pr_lines[1]["amount_fx"] = total_gross_exp
             je_id = post_balanced_journal(
                 cur,
                 date.today(),
                 "payroll_run",
                 run_id,
                 f"Monthly Payroll Run {month_key}",
-                [
-                    {"account_id": exp_acc["id"], "debit_bdt": run_total_bdt, "credit_bdt": 0, "currency": "BDT", "amount_fx": run_total_bdt, "fx_rate": 1, "memo": f"Payroll {month_key}"},
-                    {"account_id": ppay_acc["id"], "debit_bdt": 0, "credit_bdt": run_total_bdt, "currency": "BDT", "amount_fx": run_total_bdt, "fx_rate": 1, "memo": f"Payroll Payable {month_key}"},
-                ],
+                pr_lines,
                 g.current_user["id"],
             )
 
@@ -393,3 +426,66 @@ def api_create_payroll_run():
 
     log_audit("payroll_run_finalized", "payroll_run", run_id, new_data={"month_key": month_key, "total_bdt": str(run_total_bdt)})
     return jsonify({"ok": True, "payroll_run": final_run}), 201
+
+
+@payroll_bp.route("/payroll/api/runs/<int:run_id>/approve", methods=["POST"])
+@require_module("payroll", "approve")
+def api_approve_payroll_run(run_id: int):
+    """Dual-Control approval of a payroll run before cash disbursement."""
+    with db_cursor(commit=True) as cur:
+        cur.execute("SELECT * FROM payroll_runs WHERE id = %s FOR UPDATE", (run_id,))
+        run = cur.fetchone()
+        if not run:
+            return jsonify({"error": "Payroll run not found"}), 404
+        if run["created_by"] == g.current_user["id"]:
+            return jsonify({"error": "Dual-control violation: creator cannot approve their own payroll run"}), 403
+        if run["status"] == "paid":
+            return jsonify({"error": "Payroll run already paid/disbursed"}), 409
+        cur.execute(
+            "UPDATE payroll_runs SET approved_by = %s WHERE id = %s RETURNING *",
+            (g.current_user["id"], run_id),
+        )
+        updated = cur.fetchone()
+    log_audit("payroll_run_approved", "payroll_run", run_id, new_data={"approver_id": g.current_user["id"]})
+    return jsonify({"ok": True, "payroll_run": updated})
+
+
+@payroll_bp.route("/payroll/api/runs/<int:run_id>/disburse", methods=["POST"])
+@require_module("payroll", "approve")
+def api_disburse_payroll_run(run_id: int):
+    """Disburse net payroll cash: DR 2100 Payroll Payable / CR 1010 Bank (or chosen cash account)."""
+    data = request.get_json(silent=True) or {}
+    cash_code = (data.get("account_code") or "1010").strip()
+    ppay_acc = query_one("SELECT id FROM accounts WHERE code = '2100'")
+    cash_acc = query_one("SELECT id FROM accounts WHERE code = %s", (cash_code,)) or query_one("SELECT id FROM accounts WHERE code = '1010'")
+    with db_cursor(commit=True) as cur:
+        cur.execute("SELECT * FROM payroll_runs WHERE id = %s FOR UPDATE", (run_id,))
+        run = cur.fetchone()
+        if not run:
+            return jsonify({"error": "Payroll run not found"}), 404
+        if run["status"] == "paid":
+            return jsonify({"error": "Payroll run already paid/disbursed"}), 409
+        if run["created_by"] == g.current_user["id"] and not run.get("approved_by"):
+            return jsonify({"error": "Dual-control required: another approver must approve this payroll run first"}), 403
+        amt = d2(run["total_bdt"])
+        je_id = None
+        if amt > Decimal("0.00"):
+            je_id = post_balanced_journal(
+                cur,
+                date.today(),
+                "payroll_disbursement",
+                run_id,
+                f"Payroll Disbursement {run['month_key']}",
+                [
+                    {"account_id": ppay_acc["id"], "debit_bdt": amt, "credit_bdt": 0, "currency": "BDT", "amount_fx": amt, "fx_rate": 1, "memo": f"Settle Payroll Payable {run['month_key']}"},
+                    {"account_id": cash_acc["id"], "debit_bdt": 0, "credit_bdt": amt, "currency": "BDT", "amount_fx": amt, "fx_rate": 1, "memo": f"Bank Disbursement {run['month_key']}"},
+                ],
+                g.current_user["id"],
+            )
+        cur.execute(
+            "UPDATE payroll_runs SET status = 'paid', approved_by = COALESCE(approved_by, %s) WHERE id = %s RETURNING *",
+            (g.current_user["id"] if run["created_by"] != g.current_user["id"] else run.get("approved_by"), run_id),
+        )
+        updated = cur.fetchone()
+    log_audit("payroll_run_disbursed", "payroll_run", run_id, new_data={"journal_entry_id": je_id, "amount_bdt": str(amt)})
+    return jsonify({"ok": True, "payroll_run": updated, "disbursement_journal_entry_id": je_id})

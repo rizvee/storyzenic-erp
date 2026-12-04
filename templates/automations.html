@@ -15,7 +15,7 @@
       <button class="br-btn" type="button" onclick="runDue()">Run Retry Queue</button>
     </div>
     <form id="rule-form" class="sz-form-grid">
-      <div class="sz-field" style="grid-column:1/-1;"><label>Rule Name</label><input class="br-input" name="name" required placeholder="Notify Slack on Final Delivery"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Rule Name</label><input class="br-input" name="name" required placeholder="Notify Slack on Final Delivery" aria-label="Notify Slack on Final Delivery"></div>
       <div class="sz-field">
         <label>Trigger Event</label>
         <select class="br-input" name="trigger_event">
@@ -28,9 +28,9 @@
           {% for a in actions %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
         </select>
       </div>
-      <div class="sz-field"><label>Condition Field (Optional)</label><input class="br-input" name="cond_field" placeholder="stage"></div>
-      <div class="sz-field"><label>Condition Value</label><input class="br-input" name="cond_value" placeholder="final_delivery"></div>
-      <div class="sz-field" style="grid-column:1/-1;"><label>Action Target / Message</label><input class="br-input" name="message" placeholder="Deliverable {{title}} moved to {{stage}}"></div>
+      <div class="sz-field"><label>Condition Field (Optional)</label><input class="br-input" name="cond_field" placeholder="stage" aria-label="stage"></div>
+      <div class="sz-field"><label>Condition Value</label><input class="br-input" name="cond_value" placeholder="final_delivery" aria-label="final_delivery"></div>
+      <div class="sz-field" style="grid-column:1/-1;"><label>Action Target / Message</label><input class="br-input" name="message" placeholder="Deliverable {{title}} moved to {{stage}}" aria-label="Deliverable {{title}} moved to {{stage}}"></div>
       <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Save Automation Rule</button></div>
     </form>
   </div>

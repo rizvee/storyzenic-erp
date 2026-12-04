@@ -94,14 +94,14 @@
             <option value="project">Project</option><option value="deliverable">Deliverable</option><option value="asset">Hardware Asset</option><option value="ticket">Helpdesk Ticket</option>
           </select>
         </div>
-        <div class="sz-field"><label>Field Label *</label><input class="br-input" name="label" required placeholder="Channel Niche / Resolution"></div>
+        <div class="sz-field"><label>Field Label *</label><input class="br-input" name="label" required placeholder="Channel Niche / Resolution" aria-label="Channel Niche / Resolution"></div>
         <div class="sz-field"><label>Field Type</label>
           <select class="br-select" name="field_type">
             <option value="text">Text</option><option value="number">Number</option><option value="select">Dropdown Select</option>
             <option value="date">Date</option><option value="url">External URL</option><option value="boolean">Yes / No Checkbox</option>
           </select>
         </div>
-        <div class="sz-field"><label>Select Options (comma-separated)</label><input class="br-input" name="options_csv" placeholder="4K, 1080p, Vertical"></div>
+        <div class="sz-field"><label>Select Options (comma-separated)</label><input class="br-input" name="options_csv" placeholder="4K, 1080p, Vertical" aria-label="4K, 1080p, Vertical"></div>
         <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;">
           <label style="font-size:12.5px;display:flex;align-items:center;gap:6px;"><input type="checkbox" name="is_required"> Required field</label>
           <button class="br-btn br-btn-primary" type="submit">+ Add Custom Field</button>

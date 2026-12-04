@@ -54,7 +54,7 @@
     <div class="sz-field"><label>Deliverable</label>
       <select class="br-select" id="asgn-deliv">{% for d in deliverables %}<option value="{{ d.id }}">{{ d.project_title }} — {{ d.title }} ({{ d.estimated_hours }}h)</option>{% endfor %}</select>
     </div>
-    <div class="sz-field"><label>Skill Filter</label><input class="br-input" id="asgn-skill" placeholder="long_form, motion_graphics, shorts"></div>
+    <div class="sz-field"><label>Skill Filter</label><input class="br-input" id="asgn-skill" placeholder="long_form, motion_graphics, shorts" aria-label="long_form, motion_graphics, shorts"></div>
     <div class="sz-field"><label>Week Start</label>
       <select class="br-select" id="asgn-week">{% for w in weeks %}<option value="{{ w }}">{{ w }}</option>{% endfor %}</select>
     </div>

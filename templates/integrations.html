@@ -69,7 +69,7 @@
         {% for sf in c.secret_fields %}
         <div class="sz-field">
           <label>{{ sf | replace('_', ' ') | title }} (Encrypted)</label>
-          <input class="br-input" type="password" name="sec_{{ sf }}" placeholder="Enter new to update">
+          <input class="br-input" type="password" name="sec_{{ sf }}" placeholder="Enter new to update" aria-label="Enter new to update">
         </div>
         {% endfor %}
         <div style="grid-column:1/-1;display:flex;gap:12px;align-items:center;font-size:12px;">
@@ -102,7 +102,7 @@
       <h3 style="margin:0 0 10px;font-size:15px;">Telegram User Role Links &amp; Framer Replay</h3>
       <form id="tg-link-form" class="sz-form-grid" style="margin-bottom:14px;">
         <div class="sz-field"><label>ERP User</label><select class="br-input" name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} ({{ u.role_code }})</option>{% endfor %}</select></div>
-        <div class="sz-field"><label>Telegram User ID</label><input class="br-input" name="telegram_user_id" required placeholder="123456789"></div>
+        <div class="sz-field"><label>Telegram User ID</label><input class="br-input" name="telegram_user_id" required placeholder="123456789" aria-label="123456789"></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Bind Telegram ID</button></div>
       </form>
       <button class="br-btn" type="button" onclick="replayFramer()">Replay Sample Framer Webhook</button>
@@ -115,14 +115,14 @@
     <div class="br-card">
       <h3 style="margin:0 0 10px;font-size:15px;">Register Allowlisted Micro-Plugin</h3>
       <form id="plugin-form" class="sz-form-grid">
-        <div class="sz-field"><label>Plugin Name</label><input class="br-input" name="name" required placeholder="Daily SLA Risk Digest"></div>
+        <div class="sz-field"><label>Plugin Name</label><input class="br-input" name="name" required placeholder="Daily SLA Risk Digest" aria-label="Daily SLA Risk Digest"></div>
         <div class="sz-field">
           <label>Allowlisted Handler</label>
           <select class="br-input" name="handler_name">
             {% for hk, hv in handlers.items() %}<option value="{{ hk }}">{{ hv.label }} ({{ hk }})</option>{% endfor %}
           </select>
         </div>
-        <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><input class="br-input" name="description" placeholder="Collects SLA at-risk items safely"></div>
+        <div class="sz-field" style="grid-column:1/-1;"><label>Description</label><input class="br-input" name="description" placeholder="Collects SLA at-risk items safely" aria-label="Collects SLA at-risk items safely"></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Register Plugin</button></div>
       </form>
     </div>
@@ -175,7 +175,7 @@
     <div class="br-card">
       <h3 style="margin:0 0 10px;font-size:15px;">Issue Scoped MCP Token (<code>/api/v1/mcp</code>)</h3>
       <form id="mcp-form" class="sz-form-grid">
-        <div class="sz-field"><label>Token Label</label><input class="br-input" name="label" required placeholder="Antigravity Workspace Agent"></div>
+        <div class="sz-field"><label>Token Label</label><input class="br-input" name="label" required placeholder="Antigravity Workspace Agent" aria-label="Antigravity Workspace Agent"></div>
         <div class="sz-field"><label>Bound User (RBAC)</label><select class="br-input" name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} ({{ u.role_code }})</option>{% endfor %}</select></div>
         <div style="grid-column:1/-1;"><button class="br-btn br-btn-primary" type="submit">Generate MCP Token</button></div>
       </form>

@@ -82,7 +82,14 @@ def dashboard():
         mrr_usd = round(mrr_bdt / max(1.0, usd_rate), 2)
         ar_row = query_one(
             """
-            SELECT COUNT(*) AS c, COALESCE(SUM(total_bdt_invoice_date), 0) AS amt
+            SELECT COUNT(*) AS c,
+                   COALESCE(SUM(GREATEST(
+                       total_bdt_invoice_date - COALESCE((
+                           SELECT SUM(p.amount_received_fx * invoices.fx_rate_to_bdt)
+                           FROM payments p WHERE p.invoice_id = invoices.id AND p.status = 'posted'
+                       ), 0),
+                       0
+                   )), 0) AS amt
             FROM invoices
             WHERE status IN ('sent', 'partial') AND due_date < CURRENT_DATE
             """
@@ -297,6 +304,14 @@ def admin_panel():
             """
         )
         approvals = list_pending_approvals()
+        if user["designation_code"] not in (ROLE_OWNER, "accounts"):
+            for e in employees:
+                if e.get("bank_account_number"):
+                    v = str(e["bank_account_number"])
+                    e["bank_account_number"] = ("••••" + v[-4:]) if len(v) > 4 else "••••"
+                if e.get("wallet_number"):
+                    v = str(e["wallet_number"])
+                    e["wallet_number"] = ("••••" + v[-4:]) if len(v) > 4 else "••••"
     my_emp = query_one("SELECT * FROM employees WHERE user_id = %s", (user["id"],))
     settings = query_all("SELECT * FROM system_settings ORDER BY key")
     return render_template(
@@ -427,9 +442,34 @@ def api_approvals_list():
     return jsonify({"approvals": list_pending_approvals()})
 
 
+_APPROVAL_ENTITY_MODULE = {
+    "invoice": "accounting",
+    "invoice_void": "accounting",
+    "payment": "accounting",
+    "pay_profile": "payroll",
+    "pay_item": "payroll",
+    "payroll_run": "payroll",
+    "contract": "clients",
+    "contract_version": "clients",
+    "credit_adjustment": "clients",
+    "attendance_day": "attendance",
+    "attendance_correction": "attendance",
+    "deliverable": "production",
+    "revision_overage": "production",
+    "employee": "admin",
+}
+
+
 @core_bp.route("/admin/api/approvals/<int:approval_id>/decide", methods=["POST"])
-@require_module("admin", "approve")
+@require_login
 def api_approvals_decide(approval_id: int):
+    appr_row = query_one("SELECT entity_type, action_type FROM approvals WHERE id = %s", (approval_id,))
+    if not appr_row:
+        return jsonify({"error": "Approval request not found"}), 404
+    req_mod = _APPROVAL_ENTITY_MODULE.get(appr_row["entity_type"], "admin")
+    user = g.current_user
+    if user["designation_code"] != ROLE_OWNER and not has_permission(user, req_mod, "approve") and not has_permission(user, "admin", "approve"):
+        return jsonify({"error": f"Forbidden: {req_mod}.approve permission required"}), 403
     data = request.get_json(silent=True) or {}
     decision = data.get("decision")
     note = data.get("decision_note", "")

@@ -237,3 +237,103 @@ def test_payslip_snapshot_lines_and_custom_fields_all_7_entities(app, client):
     r_srch = client.get("/api/command/search?q=42999")
     assert r_srch.status_code == 200
     assert any("42999" in x["label"] for x in r_srch.get_json()["results"])
+
+
+def test_journal_lines_and_payslips_immutable_triggers(app):
+    from psycopg import errors as pg_errors
+    from app.db import db_cursor
+
+    with app.app_context():
+        jl = query_one("SELECT id FROM journal_lines LIMIT 1")
+        assert jl
+        try:
+            with db_cursor(commit=True) as cur:
+                cur.execute("UPDATE journal_lines SET debit_bdt = 999999 WHERE id = %s", (jl["id"],))
+            assert False, "Expected RaiseException from journal_lines immutability trigger"
+        except pg_errors.RaiseException:
+            pass
+        ps = query_one("SELECT id FROM payslips LIMIT 1")
+        if ps:
+            try:
+                with db_cursor(commit=True) as cur:
+                    cur.execute("DELETE FROM payslips WHERE id = %s", (ps["id"],))
+                assert False, "Expected RaiseException from payslips immutability trigger"
+            except pg_errors.RaiseException:
+                pass
+
+
+def test_host_header_trailing_dot_and_cors_rejection(client):
+    # Trailing-dot host isolation must block private ERP routes on public domain
+    r_dot = client.get("/accounting", headers={"Host": "storyzenic.com."})
+    assert r_dot.status_code == 404
+    # Arbitrary Origin must NOT be reflected by CORS
+    r_cors = client.get("/api/public/v1/website/settings", headers={"Origin": "https://evil.attacker.example"})
+    assert r_cors.status_code == 200
+    assert r_cors.headers.get("Access-Control-Allow-Origin") != "https://evil.attacker.example"
+
+
+def test_seo_routes_and_rfc5545_ics(app, client):
+    assert client.get("/robots.txt").status_code == 200
+    assert client.get("/sitemap.xml").status_code == 200
+    assert client.get("/llms.txt").status_code == 200
+    r_site = client.get("/site")
+    assert r_site.status_code == 200
+    body = r_site.get_data(as_text=True)
+    assert 'rel="canonical"' in body and 'application/ld+json' in body and 'og:title' in body
+
+    login_as(client, "owner@storyzenic.com", "StoryZenic!2026")
+    r_ics = client.get("/calendar/export.ics")
+    assert r_ics.status_code == 200
+    ics_txt = r_ics.get_data(as_text=True)
+    assert "VALUE=DATE:" in ics_txt
+
+
+def test_calendar_and_chatter_and_mcp_deny_by_default(app, client):
+    csrf_own = login_as(client, "owner@storyzenic.com", "StoryZenic!2026")
+    # Owner creates a personal reminder
+    r_ev = client.post(
+        "/calendar/api/events",
+        headers={"X-CSRF-Token": csrf_own},
+        json={"title": "Owner Private Note", "category": "personal_reminder", "start_at": "2026-12-10T10:00:00Z", "end_at": "2026-12-10T11:00:00Z"},
+    )
+    assert r_ev.status_code == 201
+    ev_id = r_ev.get_json()["event"]["id"]
+
+    # Editor cannot delete Owner's personal reminder (403)
+    csrf_ed = login_as(client, "editor@storyzenic.com", "Editor!2026")
+    assert client.post(f"/calendar/api/events/{ev_id}/delete", headers={"X-CSRF-Token": csrf_ed}).status_code == 403
+    # Editor cannot read accounting invoice chatter (403)
+    assert client.get("/api/chatter/invoice/1").status_code == 403
+
+    # MCP token with empty allowed_tools=[] must deny all tools by default
+    csrf_own = login_as(client, "owner@storyzenic.com", "StoryZenic!2026")
+    with app.app_context():
+        from app.db import db_cursor
+        from app.mcp_server import generate_mcp_token
+        raw, pref, hsh = generate_mcp_token()
+        own = query_one("SELECT id FROM users WHERE email = 'owner@storyzenic.com'")
+        with db_cursor(commit=True) as cur:
+            cur.execute(
+                "INSERT INTO mcp_tokens (label, user_id, token_prefix, token_hash, allowed_tools, created_by) VALUES ('EmptyScope', %s, %s, %s, ARRAY[]::TEXT[], %s)",
+                (own["id"], pref, hsh, own["id"]),
+            )
+    r_mcp = client.post(
+        "/api/v1/mcp",
+        headers={"Authorization": f"Bearer {raw}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    assert r_mcp.status_code == 200
+    assert r_mcp.get_json()["result"]["tools"] == []
+
+
+def test_email_transport_adapters_and_ssrf_guard():
+    from app.adapters import EMAIL_PROVIDER_PRESETS, EmailTransportAdapter, is_safe_outbound_url
+
+    for prov in ("gmail", "zoho", "resend", "brevo", "mailjet", "smtp2go"):
+        assert prov in EMAIL_PROVIDER_PRESETS
+        res = EmailTransportAdapter.send(prov, "test@example.com", "Subj", "Hello", dry_run=True)
+        assert res["ok"] is True and res["dry_run"] is True
+
+    assert is_safe_outbound_url("http://127.0.0.1:5000/admin") is False
+    assert is_safe_outbound_url("http://169.254.169.254/latest/meta-data/") is False
+    assert is_safe_outbound_url("ftp://example.com/file") is False

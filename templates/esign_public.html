@@ -47,11 +47,11 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="sz-field" style="grid-column:1/-1;">
         <label>Full Legal Name (Typed Signature)</label>
-        <input class="br-input" name="signer_name" required placeholder="Alex Mercer">
+        <input class="br-input" name="signer_name" required placeholder="Alex Mercer" aria-label="Alex Mercer">
       </div>
       <div class="sz-field" style="grid-column:1/-1;">
         <label>Notes (Optional)</label>
-        <input class="br-input" name="signature_note" placeholder="Approved to proceed with kickoff">
+        <input class="br-input" name="signature_note" placeholder="Approved to proceed with kickoff" aria-label="Approved to proceed with kickoff">
       </div>
       <div style="grid-column:1/-1;display:flex;gap:10px;margin-top:6px;">
         <button class="br-btn br-btn-primary" type="submit" name="decision" value="signed">Approve &amp; Sign Electronically</button>

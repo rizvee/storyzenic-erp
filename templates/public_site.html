@@ -5,6 +5,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{ settings.seo_title or 'StoryZenic Digital — Video Post-Production Studio' }}</title>
   <meta name="description" content="{{ settings.seo_description or 'High-retention editing for creators and brands.' }}">
+  <link rel="canonical" href="{{ public_site_url }}/site">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ settings.seo_title or 'StoryZenic Digital — Video Post-Production Studio' }}">
+  <meta property="og:description" content="{{ settings.seo_description or 'High-retention editing for creators and brands.' }}">
+  <meta property="og:url" content="{{ public_site_url }}/site">
+  <meta property="og:image" content="{{ settings.og_image_url or (public_site_url ~ '/static/brand/logo-dark.svg') }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ settings.seo_title or 'StoryZenic Digital' }}">
+  <meta name="twitter:description" content="{{ settings.seo_description or 'High-retention editing for creators and brands.' }}">
+  <meta name="twitter:image" content="{{ settings.og_image_url or (public_site_url ~ '/static/brand/logo-dark.svg') }}">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "name": "StoryZenic Digital",
+        "url": "{{ public_site_url }}",
+        "email": "{{ settings.contact_email or 'hello@storyzenic.com' }}"
+      },
+      {
+        "@type": "ProfessionalService",
+        "name": "StoryZenic Digital Video Post-Production Studio",
+        "url": "{{ public_site_url }}/site",
+        "areaServed": "Worldwide",
+        "serviceType": "Video Editing & Post-Production"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is StoryZenic Digital's typical video editing turnaround time?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Shorts packs deliver in 24 hours and long-form YouTube videos in 48 hours with SLA tracking." }
+          },
+          {
+            "@type": "Question",
+            "name": "How do clients review cuts and request revisions?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Clients use our dedicated studio portal to review cuts, pin timecoded notes, and approve final deliveries." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/favicon.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -96,6 +141,16 @@
     @keyframes szScaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) {
       .sz-reveal { opacity: 1 !important; transform: none !important; animation: none !important; transition: none !important; }
+    }
+    html, body { max-width: 100%; overflow-x: clip; }
+    img, svg, video, iframe { max-width: 100%; height: auto; }
+    @media (max-width: 640px) {
+      .site-nav { flex-wrap: wrap; gap: 10px; padding: 12px 16px !important; }
+      .site-nav-links { flex-wrap: wrap; gap: 10px !important; font-size: 12.5px !important; }
+      .site-container, section { padding-left: 16px !important; padding-right: 16px !important; max-width: 100% !important; }
+      .site-grid, .cards-grid, .hero-actions, .metrics-grid, .services-grid { grid-template-columns: 1fr !important; flex-wrap: wrap !important; }
+      h1 { font-size: clamp(26px, 7.5vw, 44px) !important; word-break: break-word; }
+      table { display: block; overflow-x: auto; max-width: 100%; }
     }
   </style>
 </head>
@@ -244,6 +299,7 @@
     });
 
     window.addEventListener('message', function (ev) {
+      if (ev.origin !== window.location.origin) return;
       if (!ev.data || ev.data.type !== 'sz_canvas_sync') return;
       var st = ev.data.state || {};
       var r = document.documentElement;

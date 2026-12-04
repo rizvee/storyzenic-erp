@@ -81,11 +81,11 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="login-field">
         <label for="email">Work Email</label>
-        <input class="br-input" id="email" name="email" type="email" required autofocus placeholder="you@storyzenic.com">
+        <input class="br-input" id="email" name="email" type="email" autocomplete="email" required autofocus placeholder="you@storyzenic.com" aria-label="you@storyzenic.com">
       </div>
       <div class="login-field">
         <label for="password">Password</label>
-        <input class="br-input" id="password" name="password" type="password" required placeholder="••••••••">
+        <input class="br-input" id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••" aria-label="••••••••">
       </div>
       <button class="br-btn br-btn-primary login-submit" type="submit">Sign In to Studio ERP</button>
     </form>
