@@ -686,10 +686,16 @@ def sync_sops_to_wiki() -> int:
     return inserted
 
 
+_WIKI_BOOT_SYNCED = False
+
+
 @enterprise_bp.route("/wiki")
 @require_module("wiki", "view")
 def wiki_home():
-    sync_sops_to_wiki()
+    global _WIKI_BOOT_SYNCED
+    if not _WIKI_BOOT_SYNCED:
+        sync_sops_to_wiki()
+        _WIKI_BOOT_SYNCED = True
     q = (request.args.get("q") or "").strip().lower()
     lang = (request.args.get("lang") or "all").strip().lower()
     compare = request.args.get("compare") == "1"

@@ -519,3 +519,45 @@ def audit_view():
         """
     )
     return render_template("audit.html", logs=rows)
+
+
+@core_bp.route("/admin/api/users/<int:uid>/reset-password", methods=["POST"])
+@require_roles(ROLE_OWNER)
+def api_admin_reset_password(uid: int):
+    from app.auth import hash_password
+    data = request.get_json(silent=True) or {}
+    temp_pw = data.get("temp_password") or ""
+    if len(temp_pw) < 10:
+        return jsonify({"error": "temp_password must be at least 10 characters"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET password_hash = %s, force_pw_change = TRUE, session_version = session_version + 1 WHERE id = %s RETURNING id, email",
+            (hash_password(temp_pw), uid),
+        )
+        row = cur.fetchone()
+    if not row:
+        return jsonify({"error": "User not found"}), 404
+    log_audit("admin_password_reset", "user", uid, new_data={"force_pw_change": True})
+    return jsonify({"ok": True, "user_id": uid, "force_pw_change": True})
+
+
+@core_bp.route("/admin/api/users/<int:uid>/deactivate", methods=["POST"])
+@require_roles(ROLE_OWNER)
+def api_admin_deactivate_user(uid: int):
+    """Offboard user: mark inactive, invalidate sessions via session_version, and revoke all API/bot tokens atomically."""
+    if uid == g.current_user["id"]:
+        return jsonify({"error": "Cannot deactivate your own owner account"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET status = 'inactive', session_version = session_version + 1 WHERE id = %s RETURNING id, email",
+            (uid,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "User not found"}), 404
+        cur.execute("UPDATE mcp_tokens SET is_active = FALSE WHERE user_id = %s", (uid,))
+        cur.execute("UPDATE telegram_user_links SET is_active = FALSE WHERE user_id = %s", (uid,))
+        cur.execute("UPDATE slack_user_links SET is_active = FALSE WHERE user_id = %s", (uid,))
+        cur.execute("UPDATE calendar_feed_tokens SET is_active = FALSE WHERE user_id = %s", (uid,))
+    log_audit("user_deactivated", "user", uid, new_data={"status": "inactive", "tokens_revoked": True})
+    return jsonify({"ok": True, "user_id": uid, "status": "inactive", "tokens_revoked": True})

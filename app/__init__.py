@@ -116,13 +116,14 @@ def create_app(test_config: dict | None = None) -> Flask:
                 """,
                 (uid,),
             )
-            if not g.current_user:
+            if not g.current_user or (session.get("session_version") is not None and int(session.get("session_version")) != int(g.current_user.get("session_version") or 1)):
+                g.current_user = None
                 session.clear()
 
         # CSRF check on state-changing requests (exempt token-auth device push & external webhooks)
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             exempt_prefixes = ("/api/v1/attendance/push", "/api/v1/webhooks/", "/api/v1/mcp", "/api/public/v1/website/")
-            if request.path in ("/login",) or request.path.startswith(exempt_prefixes):
+            if request.path.startswith(exempt_prefixes):
                 return
             if app.config.get("WTF_CSRF_ENABLED", True):
                 expected = session.get("csrf_token")

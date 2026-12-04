@@ -41,6 +41,13 @@ def post_balanced_journal(
     total_cr = sum(d2(l.get("credit_bdt", 0)) for l in lines)
     if total_dr <= Decimal("0.00") or total_dr != total_cr:
         raise ValueError(f"Unbalanced journal entry: DR={total_dr} vs CR={total_cr}")
+    cur.execute(
+        "SELECT period_key FROM accounting_periods WHERE status = 'closed' AND %s BETWEEN start_date AND end_date LIMIT 1",
+        (entry_date,),
+    )
+    closed_p = cur.fetchone()
+    if closed_p:
+        raise ValueError(f"Fiscal period '{closed_p['period_key']}' is closed; journal posting is locked.")
 
     je_num = f"JE-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
     cur.execute(
@@ -590,3 +597,116 @@ def api_pay_subscription(sub_id: int):
         )
     log_audit("subscription_paid", "subscription", sub_id, new_data={"amount_bdt": str(amt_bdt), "je_id": je_id})
     return jsonify({"ok": True, "journal_entry_id": je_id})
+
+
+@accounting_bp.route("/accounting/api/periods", methods=["GET", "POST"])
+@require_module("accounting", "approve")
+def api_accounting_periods():
+    if request.method == "GET":
+        return jsonify({"ok": True, "periods": query_all("SELECT * FROM accounting_periods ORDER BY start_date DESC")})
+    data = request.get_json(silent=True) or {}
+    period_key = (data.get("period_key") or "").strip()
+    start_date = (data.get("start_date") or "").strip()
+    end_date = (data.get("end_date") or "").strip()
+    status = (data.get("status") or "open").strip()
+    if status not in ("open", "closed") or not period_key or not start_date or not end_date:
+        return jsonify({"error": "period_key, start_date, end_date, and valid status required"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO accounting_periods (period_key, fiscal_year, start_date, end_date, status, closed_by, closed_at)
+            VALUES (%s, %s, %s, %s, %s, %s, CASE WHEN %s = 'closed' THEN (NOW() AT TIME ZONE 'UTC') ELSE NULL END)
+            ON CONFLICT (period_key) DO UPDATE SET
+                status = EXCLUDED.status,
+                closed_by = CASE WHEN EXCLUDED.status = 'closed' THEN EXCLUDED.closed_by ELSE NULL END,
+                closed_at = CASE WHEN EXCLUDED.status = 'closed' THEN (NOW() AT TIME ZONE 'UTC') ELSE NULL END
+            RETURNING *
+            """,
+            (period_key, (data.get("fiscal_year") or "FY2026-27").strip(), start_date, end_date, status, g.current_user["id"], status),
+        )
+        row = cur.fetchone()
+    log_audit("accounting_period_updated", "accounting_period", row["id"], new_data={"period_key": period_key, "status": status})
+    return jsonify({"ok": True, "period": row}), 201
+
+
+@accounting_bp.route("/accounting/api/credit-notes", methods=["POST"])
+@require_module("accounting", "approve")
+def api_create_credit_note():
+    """Issue a Credit Note or Client Refund with balanced DR Revenue / CR AR (or Cash) journal."""
+    data = request.get_json(silent=True) or {}
+    invoice_id = data.get("invoice_id")
+    reason = (data.get("reason") or "").strip()
+    amount_fx = d2(data.get("amount_fx", 0))
+    refund_channel = (data.get("refund_channel") or "ar_credit").strip()
+    if not invoice_id or not reason or amount_fx <= Decimal("0.00"):
+        return jsonify({"error": "invoice_id, positive amount_fx, and reason are required"}), 400
+
+    rev_acc = query_one("SELECT id FROM accounts WHERE code = '4010'") or query_one("SELECT id FROM accounts WHERE code = '4000'")
+    ar_acc = query_one("SELECT id FROM accounts WHERE code = '1100'")
+    cr_acc = ar_acc if refund_channel == "ar_credit" else query_one("SELECT id FROM accounts WHERE code = %s", (CHANNEL_ACCOUNT_CODE.get(refund_channel, "1010"),))
+
+    with db_cursor(commit=True) as cur:
+        cur.execute("SELECT * FROM invoices WHERE id = %s FOR UPDATE", (invoice_id,))
+        inv = cur.fetchone()
+        if not inv:
+            return jsonify({"error": "Invoice not found"}), 404
+        if amount_fx > d2(inv["total_amount"]):
+            return jsonify({"error": "Credit note amount cannot exceed invoice total"}), 400
+        fx = d4(inv["fx_rate_to_bdt"])
+        amt_bdt = d2(amount_fx * fx)
+        cn_num = f"CN-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+        try:
+            je_id = post_balanced_journal(
+                cur,
+                date.today(),
+                "credit_note",
+                invoice_id,
+                f"Credit Note {cn_num} for {inv['invoice_number']}: {reason}",
+                [
+                    {"account_id": rev_acc["id"], "debit_bdt": amt_bdt, "credit_bdt": 0, "currency": inv["currency"], "amount_fx": amount_fx, "fx_rate": fx, "memo": f"Revenue reversal {cn_num}"},
+                    {"account_id": cr_acc["id"], "debit_bdt": 0, "credit_bdt": amt_bdt, "currency": inv["currency"], "amount_fx": amount_fx, "fx_rate": fx, "memo": f"Credit {cn_num} ({refund_channel})"},
+                ],
+                g.current_user["id"],
+            )
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 409
+        cur.execute(
+            """
+            INSERT INTO credit_notes (credit_note_number, invoice_id, client_id, currency, amount_fx, fx_rate_to_bdt, amount_bdt, refund_channel, reason, journal_entry_id, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (cn_num, invoice_id, inv["client_id"], inv["currency"], amount_fx, fx, amt_bdt, refund_channel, reason, je_id, g.current_user["id"]),
+        )
+        cn = cur.fetchone()
+    log_audit("credit_note_issued", "credit_note", cn["id"], new_data={"credit_note_number": cn_num, "amount_bdt": str(amt_bdt)})
+    return jsonify({"ok": True, "credit_note": cn}), 201
+
+
+@accounting_bp.route("/accounting/api/payments/<int:payment_id>/reconcile", methods=["POST"])
+@require_module("accounting", "edit")
+def api_reconcile_payment(payment_id: int):
+    """Reconcile Bank/Wise/Payoneer/bKash settlement with statement_ref & optional BD PRC / C-Form."""
+    data = request.get_json(silent=True) or {}
+    stmt_ref = (data.get("statement_ref") or "").strip()
+    if not stmt_ref:
+        return jsonify({"error": "statement_ref is required"}), 400
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            UPDATE payments
+            SET statement_ref = %s,
+                prc_reference = COALESCE(NULLIF(%s, ''), prc_reference),
+                c_form_reference = COALESCE(NULLIF(%s, ''), c_form_reference),
+                reconciled_at = (NOW() AT TIME ZONE 'UTC'),
+                reconciled_by = %s
+            WHERE id = %s
+            RETURNING *
+            """,
+            (stmt_ref[:120], (data.get("prc_reference") or "").strip()[:120], (data.get("c_form_reference") or "").strip()[:120], g.current_user["id"], payment_id),
+        )
+        row = cur.fetchone()
+    if not row:
+        return jsonify({"error": "Payment not found"}), 404
+    log_audit("payment_reconciled", "payment", payment_id, new_data={"statement_ref": stmt_ref})
+    return jsonify({"ok": True, "payment": row})

@@ -16,16 +16,14 @@ ALLOWED_TAGS = [
     "ul", "ol", "li", "dl", "dt", "dd",
     "strong", "em", "del", "s", "b", "i", "u", "mark",
     "a", "table", "thead", "tbody", "tfoot", "tr", "th", "td",
-    "div", "span", "input", "button",
+    "div", "span",
 ]
 
 ALLOWED_ATTRS = {
-    "*": ["id", "class"],
+    "*": ["class"],
     "a": ["href", "title", "target", "rel"],
-    "input": ["type", "checked", "disabled"],
     "th": ["align"],
     "td": ["align"],
-    "button": ["type", "class", "data-copy-code", "aria-label"],
 }
 
 ALLOWED_PROTOCOLS = ["http", "https", "mailto"]
@@ -43,10 +41,10 @@ def render_sop_markdown(raw_md: str) -> dict[str, Any]:
     words = len(re.findall(r"\S+", source))
     read_minutes = max(1, math.ceil(words / 200))
 
-    # Convert GitHub-style task checkboxes before markdown conversion
+    # Convert GitHub-style task checkboxes to safe unicode spans (no <input> tag needed in bleach allowlist)
     preprocessed = re.sub(
         r"^(\s*[-*])\s+\[( |x|X)\]\s+",
-        lambda m: f"{m.group(1)} <input type=\"checkbox\" disabled {'checked' if m.group(2).lower() == 'x' else ''}> ",
+        lambda m: f"{m.group(1)} <span class=\"sz-chk\">{'☑' if m.group(2).lower() == 'x' else '☐'}</span> ",
         source,
         flags=re.MULTILINE,
     )
@@ -83,7 +81,7 @@ def render_sop_markdown(raw_md: str) -> dict[str, Any]:
 
     cleaned = re.sub(r"<h([1-4])(?:[^>]*)>(.*?)</h\1>", _add_heading_id, cleaned, flags=re.DOTALL)
 
-    # Enhance fenced <pre><code> blocks with header & copy button
+    # Enhance fenced <pre><code> blocks with header & copy button (server-generated after bleach)
     def _wrap_code_block(match: re.Match[str]) -> str:
         body = match.group(1)
         return (

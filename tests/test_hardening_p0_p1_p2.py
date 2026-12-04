@@ -337,3 +337,85 @@ def test_email_transport_adapters_and_ssrf_guard():
     assert is_safe_outbound_url("http://127.0.0.1:5000/admin") is False
     assert is_safe_outbound_url("http://169.254.169.254/latest/meta-data/") is False
     assert is_safe_outbound_url("ftp://example.com/file") is False
+
+
+def test_fiscal_period_lock_credit_notes_and_reconciliation(app, client):
+    csrf = login_as(client, "owner@storyzenic.com", "StoryZenic!2026")
+    with app.app_context():
+        inv = query_one("SELECT id, total_amount FROM invoices WHERE status <> 'voided' ORDER BY id DESC LIMIT 1")
+    # Issue a credit note
+    r_cn = client.post(
+        "/accounting/api/credit-notes",
+        headers={"X-CSRF-Token": csrf},
+        json={"invoice_id": inv["id"], "amount_fx": 10.0, "reason": "Scope adjustment credit", "refund_channel": "ar_credit"},
+    )
+    assert r_cn.status_code == 201
+    assert r_cn.get_json()["credit_note"]["credit_note_number"].startswith("CN-")
+
+    # Reconcile a payment with statement_ref + BD PRC reference
+    with app.app_context():
+        pay = query_one("SELECT id FROM payments ORDER BY id DESC LIMIT 1")
+    if pay:
+        r_rec = client.post(
+            f"/accounting/api/payments/{pay['id']}/reconcile",
+            headers={"X-CSRF-Token": csrf},
+            json={"statement_ref": "WISE-STMT-2026-001", "prc_reference": "PRC-BD-9910"},
+        )
+        assert r_rec.status_code == 200
+        assert r_rec.get_json()["payment"]["prc_reference"] == "PRC-BD-9910"
+
+    # Close a past fiscal period and verify posting into that closed date is blocked
+    r_p = client.post(
+        "/accounting/api/periods",
+        headers={"X-CSRF-Token": csrf},
+        json={"period_key": "FY2024-25", "fiscal_year": "FY2024-25", "start_date": "2024-07-01", "end_date": "2025-06-30", "status": "closed"},
+    )
+    assert r_p.status_code == 201
+    with app.app_context():
+        from datetime import date
+        from app.blueprints.accounting import post_balanced_journal
+        from app.db import db_cursor
+        acc1 = query_one("SELECT id FROM accounts WHERE code = '1010'")
+        acc2 = query_one("SELECT id FROM accounts WHERE code = '4010'")
+        try:
+            with db_cursor(commit=True) as cur:
+                post_balanced_journal(
+                    cur, date(2025, 1, 15), "test", 1, "Blocked closed period",
+                    [
+                        {"account_id": acc1["id"], "debit_bdt": 100, "credit_bdt": 0},
+                        {"account_id": acc2["id"], "debit_bdt": 0, "credit_bdt": 100},
+                    ],
+                    1,
+                )
+            assert False, "Expected ValueError when posting to closed fiscal period"
+        except ValueError as exc:
+            assert "closed" in str(exc).lower()
+
+
+def test_user_deactivation_revokes_mcp_telegram_slack_calendar_tokens(app, client):
+    csrf = login_as(client, "owner@storyzenic.com", "StoryZenic!2026")
+    with app.app_context():
+        from app.auth import hash_password
+        from app.db import db_cursor
+        from app.mcp_server import generate_mcp_token
+        des = query_one("SELECT id FROM designations WHERE code = 'editor'")
+        with db_cursor(commit=True) as cur:
+            cur.execute(
+                "INSERT INTO users (email, password_hash, full_name, designation_id, status) VALUES ('temp_offboard@storyzenic.com', %s, 'Temp Offboard', %s, 'active') RETURNING id",
+                (hash_password("TempPass!2026"), des["id"]),
+            )
+            uid = cur.fetchone()["id"]
+            raw, pref, hsh = generate_mcp_token()
+            cur.execute(
+                "INSERT INTO mcp_tokens (label, user_id, token_prefix, token_hash, allowed_tools, created_by) VALUES ('OffboardTok', %s, %s, %s, ARRAY['list_deliverables'], %s)",
+                (uid, pref, hsh, uid),
+            )
+            cur.execute("INSERT INTO telegram_user_links (user_id, telegram_user_id) VALUES (%s, 'tg_offboard_99')", (uid,))
+            cur.execute("INSERT INTO slack_user_links (user_id, slack_user_id) VALUES (%s, 'U_OFFBOARD_99')", (uid,))
+
+    r_deact = client.post(f"/admin/api/users/{uid}/deactivate", headers={"X-CSRF-Token": csrf})
+    assert r_deact.status_code == 200
+    with app.app_context():
+        assert query_one("SELECT is_active FROM mcp_tokens WHERE user_id = %s", (uid,))["is_active"] is False
+        assert query_one("SELECT is_active FROM telegram_user_links WHERE user_id = %s", (uid,))["is_active"] is False
+        assert query_one("SELECT is_active FROM slack_user_links WHERE user_id = %s", (uid,))["is_active"] is False

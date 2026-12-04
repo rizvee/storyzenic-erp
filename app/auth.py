@@ -115,6 +115,7 @@ def login():
             )
         session.clear()
         session["user_id"] = user["id"]
+        session["session_version"] = int(user.get("session_version") or 1)
         session["csrf_token"] = secrets.token_urlsafe(32)
         session.permanent = True
 
@@ -222,4 +223,27 @@ def api_notifications_read(nid: int):
             "UPDATE notifications SET is_read = TRUE WHERE id = %s AND (user_id = %s OR role_code = %s)",
             (nid, user["id"], user["designation_code"]),
         )
+    return jsonify({"ok": True})
+
+
+@auth_bp.route("/api/auth/change-password", methods=["POST"])
+@require_login
+def api_change_password():
+    data = request.get_json(silent=True) or {}
+    cur_pw = data.get("current_password") or ""
+    new_pw = data.get("new_password") or ""
+    if len(new_pw) < 10:
+        return jsonify({"error": "New password must be at least 10 characters."}), 400
+    user = g.current_user
+    if not verify_password(user["password_hash"], cur_pw):
+        return jsonify({"error": "Current password is incorrect."}), 401
+    new_hash = hash_password(new_pw)
+    with db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET password_hash = %s, force_pw_change = FALSE, session_version = session_version + 1 WHERE id = %s RETURNING session_version",
+            (new_hash, user["id"]),
+        )
+        sv = cur.fetchone()["session_version"]
+    session["session_version"] = int(sv)
+    log_audit("password_changed", "user", user["id"])
     return jsonify({"ok": True})
