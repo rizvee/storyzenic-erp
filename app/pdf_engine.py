@@ -179,7 +179,7 @@ def build_payslip_pdf(payslip: dict[str, Any], employee: dict[str, Any], run: di
     pdf.ln(6)
 
     snap = payslip.get("snapshot_json") or {}
-    lines = snap.get("lines") or []
+    lines = snap.get("lines") or [{"kind": it.get("type", "earning"), "description": it.get("desc", ""), "amount_bdt": it.get("amount_bdt", "0.00")} for it in (snap.get("items") or [])]
     _section_heading(pdf, "Earnings & Deductions")
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(35, 7, "Category", border="B")

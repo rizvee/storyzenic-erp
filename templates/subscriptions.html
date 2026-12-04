@@ -40,7 +40,7 @@
       <span style="color:var(--text-muted);">Renews {{ s.renewal_date }}</span>
     </div>
     <div>
-      <button class="br-btn br-btn-primary" onclick="paySub({{ s.id }}, '{{ s.vendor_name }}')">Record Payment → Journal</button>
+      <button class="br-btn br-btn-primary" data-action="pay-sub" data-id="{{ s.id }}" data-vendor="{{ s.vendor_name }}">Record Payment → Journal</button>
     </div>
   </div>
   {% endfor %}
@@ -57,5 +57,10 @@ function paySub(id, name) {
       if (res.ok) { window.szToast('Posted to Journal #' + res.journal_entry_id); location.reload(); }
     });
 }
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="pay-sub"]');
+  if (b) paySub(Number(b.dataset.id), b.dataset.vendor);
+});
 </script>
 {% endblock %}

@@ -54,7 +54,7 @@
             <strong style="font-size:15px;font-family:var(--font-display);">{{ mk.replace('_', ' ').title() }} Policy</strong>
             <span class="br-badge accent">module_settings.{{ mk }}</span>
           </div>
-          <form onsubmit="return saveModCfg(event, '{{ mk }}')" class="sz-form-grid">
+          <form data-action="save-mod-cfg" data-module="{{ mk }}" class="sz-form-grid">
             {% for sk, sv in cfg.items() %}
             <div class="sz-field" style="{% if sv is mapping or (sv is iterable and sv is not string) %}grid-column:1/-1;{% endif %}">
               <label>{{ sk.replace('_', ' ').title() }}</label>
@@ -249,5 +249,10 @@ function toggleCF(id) {
   window.szFetch('/settings/api/custom-fields/' + id + '/toggle', { method: 'POST', body: '{}' })
     .then(function (r) { if (r.ok) location.href = '/settings?tab=custom-fields'; });
 }
+
+document.addEventListener('submit', function (ev) {
+  var f = ev.target.closest('form[data-action="save-mod-cfg"]');
+  if (f) saveModCfg(ev, f.dataset.module);
+});
 </script>
 {% endblock %}

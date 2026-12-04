@@ -117,3 +117,123 @@ def test_proxyfix_wraps_wsgi_app(app):
 
     assert isinstance(app.wsgi_app, ProxyFix)
     assert app.wsgi_app.x_for == 1 and app.wsgi_app.x_proto == 1 and app.wsgi_app.x_host == 1
+
+
+def test_crypto_vault_multifernet_rotation(monkeypatch):
+    from app.crypto_vault import decrypt_credentials, encrypt_credentials, rotate_credentials
+
+    monkeypatch.setenv("INTEGRATION_ENCRYPTION_KEY", "key-v1-very-strong-secret-000001")
+    monkeypatch.delenv("INTEGRATION_ENCRYPTION_PREVIOUS_KEYS", raising=False)
+    ct = encrypt_credentials({"api_key": "tok_123"})
+    assert decrypt_credentials(ct) == {"api_key": "tok_123"}
+
+    # Rotate to v2 while keeping v1 in previous keys
+    monkeypatch.setenv("INTEGRATION_ENCRYPTION_KEY", "key-v2-very-strong-secret-000002")
+    monkeypatch.setenv("INTEGRATION_ENCRYPTION_PREVIOUS_KEYS", "key-v1-very-strong-secret-000001")
+    assert decrypt_credentials(ct) == {"api_key": "tok_123"}
+    ct2 = rotate_credentials(ct)
+    monkeypatch.delenv("INTEGRATION_ENCRYPTION_PREVIOUS_KEYS", raising=False)
+    assert decrypt_credentials(ct2) == {"api_key": "tok_123"}
+
+
+def test_production_boot_fails_fast_without_secrets(monkeypatch):
+    from app import create_app
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "dev-insecure-change-me")
+    monkeypatch.delenv("INTEGRATION_ENCRYPTION_KEY", raising=False)
+    try:
+        create_app({"TESTING": False})
+        assert False, "Expected RuntimeError in production with default secrets"
+    except RuntimeError:
+        pass
+
+
+def test_invoice_overpayment_rejected(app, client):
+    csrf = login_as(client, "accounts@storyzenic.com", "Accounts!2026")
+    with app.app_context():
+        cl = query_one("SELECT id FROM clients LIMIT 1")
+    r_inv = client.post(
+        "/accounting/api/invoices",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "client_id": cl["id"],
+            "currency": "USD",
+            "fx_rate_to_bdt": 120.0,
+            "lines": [{"description": "Overpay Test", "qty": 1, "unit_price": 100.0}],
+        },
+    )
+    assert r_inv.status_code == 201
+    inv_id = r_inv.get_json()["invoice"]["id"]
+
+    # Overpayment of 150 USD on a 100 USD invoice must be rejected with 400
+    r_over = client.post(
+        f"/accounting/api/invoices/{inv_id}/pay",
+        headers={"X-CSRF-Token": csrf},
+        json={"channel": "Wise", "amount_received_fx": 150.0, "actual_bdt_received": 18000.0},
+    )
+    assert r_over.status_code == 400
+    assert "Overpayment rejected" in r_over.get_json()["error"]
+
+
+def test_asset_booking_db_exclude_prevents_overlap(app):
+    from datetime import datetime, timedelta, timezone
+    from psycopg import errors as pg_errors
+    from app.db import db_cursor
+
+    with app.app_context():
+        hw = query_one("SELECT id FROM hardware_assets LIMIT 1")
+        emp = query_one("SELECT id FROM employees LIMIT 1")
+        owner = query_one("SELECT id FROM users WHERE email = 'owner@storyzenic.com'")
+        t0 = datetime.now(timezone.utc) + timedelta(days=30)
+        t1 = t0 + timedelta(hours=4)
+        with db_cursor(commit=True) as cur:
+            cur.execute(
+                "INSERT INTO asset_bookings (asset_id, employee_id, project_title, start_at, end_at, status, booked_by) VALUES (%s,%s,'T1',%s,%s,'confirmed',%s)",
+                (hw["id"], emp["id"], t0, t1, owner["id"]),
+            )
+        try:
+            with db_cursor(commit=True) as cur:
+                cur.execute(
+                    "INSERT INTO asset_bookings (asset_id, employee_id, project_title, start_at, end_at, status, booked_by) VALUES (%s,%s,'T2',%s,%s,'confirmed',%s)",
+                    (hw["id"], emp["id"], t0 + timedelta(hours=1), t1 + timedelta(hours=1), owner["id"]),
+                )
+            assert False, "Expected ExclusionViolation from btree_gist EXCLUDE constraint"
+        except pg_errors.ExclusionViolation:
+            pass
+
+
+def test_payslip_snapshot_lines_and_custom_fields_all_7_entities(app, client):
+    csrf = login_as(client, "owner@storyzenic.com", "StoryZenic!2026")
+    # Verify payslip snapshot_json emits lines[]
+    r_run = client.post("/payroll/api/runs", headers={"X-CSRF-Token": csrf}, json={"month_key": "2026-11"})
+    assert r_run.status_code in (201, 409)
+    with app.app_context():
+        ps = query_one("SELECT id, snapshot_json FROM payslips ORDER BY id DESC LIMIT 1")
+        assert ps and "lines" in (ps["snapshot_json"] or {})
+
+    # Custom fields across all 7 entities + validation + search
+    for etype in ("lead", "client", "contract", "project", "deliverable", "asset", "ticket"):
+        r_def = client.post(
+            "/settings/api/custom-fields",
+            headers={"X-CSRF-Token": csrf},
+            json={"entity_type": etype, "label": f"Test Num {etype}", "field_key": f"num_{etype}", "field_type": "number", "is_required": True},
+        )
+        assert r_def.status_code == 201
+        # Invalid number rejected with 400
+        r_bad = client.post(
+            f"/settings/api/custom-fields/{etype}/1",
+            headers={"X-CSRF-Token": csrf},
+            json={"values": {f"num_{etype}": "not-a-number"}},
+        )
+        assert r_bad.status_code == 400
+        # Valid number accepted
+        r_ok = client.post(
+            f"/settings/api/custom-fields/{etype}/1",
+            headers={"X-CSRF-Token": csrf},
+            json={"values": {f"num_{etype}": "42999"}},
+        )
+        assert r_ok.status_code == 200
+    r_srch = client.get("/api/command/search?q=42999")
+    assert r_srch.status_code == 200
+    assert any("42999" in x["label"] for x in r_srch.get_json()["results"])

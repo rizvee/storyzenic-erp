@@ -44,9 +44,17 @@ def bi_api_summary():
     return jsonify(compute_bi_analytics(date_range=date_range, currency=currency))
 
 
+def _csv_safe(val):
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 @bi_bp.route("/bi/export.csv")
 @require_module("bi", "view")
 def bi_export_csv():
+    from app.db import query_all
     date_range = (request.args.get("range") or "90d").lower().strip()
     currency = (request.args.get("currency") or "BDT").upper().strip()
     data = compute_bi_analytics(date_range=date_range, currency=currency)
@@ -54,37 +62,27 @@ def bi_export_csv():
 
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["SECTION", "ENTITY", f"REVENUE ({curr})", f"DIRECT_COST ({curr})", f"MARGIN ({curr})", "MARGIN_PCT", "SOLD_HRS", "CONSUMED_HRS", "BURN_PCT", "EFF_HOURLY_RATE", "DELIVERABLES_OR_NOTES"])
+
+    def _row(cols):
+        w.writerow([_csv_safe(c) for c in cols])
+
+    _row(["SECTION", "ENTITY", f"REVENUE ({curr})", f"DIRECT_COST ({curr})", f"MARGIN ({curr})", "MARGIN_PCT", "SOLD_HRS", "CONSUMED_HRS", "BURN_PCT", "EFF_HOURLY_RATE", "DELIVERABLES_OR_NOTES"])
     for cp in data["client_profitability"]:
-        w.writerow([
-            "CLIENT_PROFITABILITY",
-            cp["company_name"],
-            cp["revenue"],
-            cp["cost"],
-            cp["margin"],
-            cp["margin_pct"],
-            cp["sold_hours"],
-            cp["consumed_hours"],
-            cp["burn_pct"],
-            cp["effective_hourly_rate"],
-            cp["deliverables"],
+        _row([
+            "CLIENT_PROFITABILITY", cp["company_name"], cp["revenue"], cp["cost"], cp["margin"],
+            cp["margin_pct"], cp["sold_hours"], cp["consumed_hours"], cp["burn_pct"],
+            cp["effective_hourly_rate"], cp["deliverables"],
         ])
     for ed in data["editor_leaderboard"]:
-        w.writerow([
-            "EDITOR_EFFICIENCY",
-            ed["name"],
-            "",
-            "",
-            "",
-            f"FirstPass={ed['first_pass_pct']}%",
-            "",
-            f"Util={ed['utilization_pct']}%",
-            "",
-            f"InternalTAT={ed['avg_internal_tat']}h",
+        _row([
+            "EDITOR_EFFICIENCY", ed["name"], "", "", "", f"FirstPass={ed['first_pass_pct']}%",
+            "", f"Util={ed['utilization_pct']}%", "", f"InternalTAT={ed['avg_internal_tat']}h",
             f"Delivered={ed['delivered']} AvgRev={ed['avg_revisions']}",
         ])
     for st in data["stage_bottlenecks"]:
-        w.writerow(["STAGE_BOTTLENECK", st["stage"], "", "", "", "", "", "", "", f"AvgDwell={st['avg_dwell_hours']}h", f"Active={st['count']}"])
+        _row(["STAGE_BOTTLENECK", st["stage"], "", "", "", "", "", "", "", f"AvgDwell={st['avg_dwell_hours']}h", f"Active={st['count']}"])
+    for cf in query_all("SELECT entity_type, entity_id, field_key, value_text FROM custom_field_values ORDER BY entity_type, entity_id LIMIT 500"):
+        _row(["CUSTOM_FIELD", f"{cf['entity_type']}#{cf['entity_id']}", "", "", "", "", "", "", "", cf["field_key"], cf["value_text"]])
 
     csv_bytes = buf.getvalue()
     return Response(

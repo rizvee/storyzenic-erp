@@ -41,6 +41,22 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config:
         app.config.update(test_config)
 
+    # Fail fast in production if critical secrets are missing or insecure defaults
+    _env_mode = (os.environ.get("FLASK_ENV") or os.environ.get("ENV") or "").strip().lower()
+    if _env_mode == "production" and not app.config.get("TESTING"):
+        _bad = {"", "dev-insecure-change-me", "change-me", "change-me-to-a-long-random-hex-string", "change-me-device-salt"}
+        _sec = (app.config.get("SECRET_KEY") or "").strip()
+        _enc = (os.environ.get("INTEGRATION_ENCRYPTION_KEY") or "").strip()
+        _dev_salt = (os.environ.get("DEVICE_PUSH_SHARED_SALT") or "").strip()
+        if _sec in _bad or len(_sec) < 24:
+            raise RuntimeError("SECRET_KEY must be a strong (>=24 char) random secret in production.")
+        if _enc in _bad or len(_enc) < 24:
+            raise RuntimeError("INTEGRATION_ENCRYPTION_KEY must be set (>=24 char) separately from SECRET_KEY in production.")
+        if _enc == _sec:
+            raise RuntimeError("INTEGRATION_ENCRYPTION_KEY must be distinct from SECRET_KEY in production.")
+        if _dev_salt in _bad or len(_dev_salt) < 16:
+            raise RuntimeError("DEVICE_PUSH_SHARED_SALT must be set (>=16 char) in production.")
+
     # Trust exactly one reverse proxy hop (Caddy) for client IP / scheme / host
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 

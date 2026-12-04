@@ -865,12 +865,14 @@ def api_decide_shift_swap(swap_id: int):
             """
             UPDATE shift_swap_requests
             SET status = %s, approver_user_id = %s, decided_at = %s
-            WHERE id = %s AND creator_user_id <> %s
+            WHERE id = %s AND status = 'pending' AND creator_user_id <> %s
             RETURNING *
             """,
             (decision, g.current_user["id"], utc_now(), swap_id, g.current_user["id"]),
         )
         updated = cur.fetchone()
+        if not updated:
+            return jsonify({"error": "Shift swap already decided or dual-control conflict"}), 409
     log_audit(f"shift_swap_{decision}", "shift_swap", swap_id)
     return jsonify({"ok": True, "shift_swap": updated})
 
@@ -975,6 +977,10 @@ def api_post_po_bill(po_id: int):
     amt_bdt = d2(po["amount_bdt"])
 
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT status FROM purchase_orders WHERE id = %s FOR UPDATE", (po_id,))
+        po_lk = cur.fetchone()
+        if not po_lk or po_lk["status"] in ("billed", "paid", "voided"):
+            return jsonify({"error": "Purchase order already processed"}), 409
         je_id = post_balanced_journal(
             cur,
             date.today(),
@@ -1015,6 +1021,10 @@ def api_void_po(po_id: int):
         return jsonify({"ok": True, "status": "voided"})
 
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT status FROM purchase_orders WHERE id = %s FOR UPDATE", (po_id,))
+        po_lk = cur.fetchone()
+        if not po_lk or po_lk["status"] == "voided":
+            return jsonify({"ok": True, "status": "voided"})
         if po["journal_entry_id"]:
             cur.execute("SELECT * FROM journal_lines WHERE journal_entry_id = %s", (po["journal_entry_id"],))
             orig = cur.fetchall()

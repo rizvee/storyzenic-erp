@@ -60,7 +60,7 @@
           </td>
           <td>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="br-btn" type="button" onclick="openPortalReview({{ d.id }}, '{{ d.title | e }}')">Pin Note ({{ (comments_by_deliv.get(d.id, [])) | length }})</button>
+              <button class="br-btn" type="button" data-action="open-portal-review" data-id="{{ d.id }}" data-title="{{ d.title }}">Pin Note ({{ (comments_by_deliv.get(d.id, [])) | length }})</button>
               {% if d.stage in ['client_review', 'internal_qc'] %}
               <button class="br-btn br-btn-success" onclick="decideCut({{ d.id }}, 'approve')">Approve Cut</button>
               <button class="br-btn br-btn-warn" onclick="decideCut({{ d.id }}, 'revision')">Request Revision</button>
@@ -207,6 +207,11 @@ document.getElementById('prv-form').addEventListener('submit', function (e) {
       window.szToast('Timecode comment pinned');
       location.reload();
     });
+});
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="open-portal-review"]');
+  if (b) openPortalReview(Number(b.dataset.id), b.dataset.title);
 });
 </script>
 {% endblock %}

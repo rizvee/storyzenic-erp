@@ -135,7 +135,7 @@
           <td><code>{{ s.key }}</code></td>
           <td>{{ s.description }}</td>
           <td><input class="br-input" id="set-{{ s.key }}" value='{{ s.value_json | tojson }}'></td>
-          <td><button class="br-btn br-btn-primary" onclick="saveSetting('{{ s.key }}')">Save</button></td>
+          <td><button class="br-btn br-btn-primary" data-action="save-setting" data-key="{{ s.key }}">Save</button></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -201,5 +201,10 @@ function saveSetting(key) {
       window.szToast('Saved setting: ' + key);
     });
 }
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="save-setting"]');
+  if (b) saveSetting(b.dataset.key);
+});
 </script>
 {% endblock %}

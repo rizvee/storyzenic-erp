@@ -84,7 +84,7 @@
     <table>
       <thead><tr><th>Category</th><th>Description</th><th class="num">Amount (BDT)</th></tr></thead>
       <tbody>
-        {% for ln in (payslip.snapshot_json or {}).get('lines', []) %}
+        {% set _ps_lines = (payslip.snapshot_json or {}).get('lines') or (payslip.snapshot_json or {}).get('items', []) %}{% for ln in _ps_lines %}
         <tr><td>{{ ln.kind | upper }}</td><td>{{ ln.description }}</td><td class="num">{{ ln.amount_bdt }}</td></tr>
         {% endfor %}
       </tbody>

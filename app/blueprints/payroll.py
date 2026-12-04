@@ -201,8 +201,9 @@ def api_approve_pay_item(item_id: int):
         return jsonify({"error": f"Pay item already {item['status']}"}), 409
 
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT id, status FROM pay_items WHERE id = %s FOR UPDATE", (item_id,))
         cur.execute(
-            "UPDATE pay_items SET status = 'approved', approver_id = %s, approved_at = (NOW() AT TIME ZONE 'UTC') WHERE id = %s AND creator_id <> %s RETURNING *",
+            "UPDATE pay_items SET status = 'approved', approver_id = %s, approved_at = (NOW() AT TIME ZONE 'UTC') WHERE id = %s AND status = 'pending' AND creator_id <> %s RETURNING *",
             (g.current_user["id"], item_id, g.current_user["id"]),
         )
         updated = cur.fetchone()
@@ -225,6 +226,10 @@ def api_pay_single_item(item_id: int):
     amt_bdt = d2(item["amount_bdt"])
 
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT status FROM pay_items WHERE id = %s FOR UPDATE", (item_id,))
+        lk = cur.fetchone()
+        if not lk or lk["status"] != "approved":
+            return jsonify({"error": "Pay item is no longer in approved status"}), 409
         je_id = post_balanced_journal(
             cur,
             date.today(),
@@ -308,6 +313,7 @@ def api_create_payroll_run():
                 """
                 SELECT * FROM pay_items
                 WHERE employee_id = %s AND status = 'approved' AND payroll_run_id IS NULL
+                FOR UPDATE
                 """,
                 (emp["id"],),
             )
@@ -324,6 +330,18 @@ def api_create_payroll_run():
             net_bdt = max(Decimal("0.00"), d2(gross - total_ded))
             run_total_bdt = d2(run_total_bdt + net_bdt)
 
+            lines: list[dict[str, str]] = []
+            if base_bdt > Decimal("0.00"):
+                lines.append({"kind": "earning", "description": f"Base Salary ({month_key})", "amount_bdt": str(base_bdt)})
+            for i in emp_items:
+                lines.append({
+                    "kind": "deduction" if i["source_type"] == "deduction" else "earning",
+                    "description": i["description"] or i["source_type"].title(),
+                    "amount_bdt": str(d2(i["amount_bdt"])),
+                })
+            if tax_bdt > Decimal("0.00"):
+                lines.append({"kind": "tax", "description": f"Income Tax / TDS ({tax_pct}%)", "amount_bdt": str(tax_bdt)})
+
             snapshot = {
                 "month_key": month_key,
                 "employee_code": emp["employee_code"],
@@ -335,6 +353,7 @@ def api_create_payroll_run():
                 "tax_withholding_percent": str(tax_pct),
                 "tax_bdt": str(tax_bdt),
                 "net_bdt": str(net_bdt),
+                "lines": lines,
                 "items": [{"id": i["id"], "type": i["source_type"], "desc": i["description"], "amount_bdt": str(i["amount_bdt"])} for i in emp_items],
             }
             cur.execute(

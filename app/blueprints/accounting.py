@@ -77,7 +77,7 @@ def post_balanced_journal(
 
 def execute_invoice_void(cur, invoice_id: int, approver_id: int, reason: str) -> None:
     """Void an invoice (never delete) and post an equal-and-opposite reversing journal entry."""
-    cur.execute("SELECT * FROM invoices WHERE id = %s", (invoice_id,))
+    cur.execute("SELECT * FROM invoices WHERE id = %s FOR UPDATE", (invoice_id,))
     inv = cur.fetchone()
     if not inv:
         raise ValueError("Invoice not found")
@@ -326,39 +326,17 @@ def api_create_invoice():
 @accounting_bp.route("/accounting/api/invoices/<int:invoice_id>/pay", methods=["POST"])
 @require_module("accounting", "edit")
 def api_settle_invoice(invoice_id: int):
-    """Settle invoice with actual BDT received + gateway fee + automatic FX Gain/Loss posting."""
-    inv = query_one("SELECT * FROM invoices WHERE id = %s", (invoice_id,))
-    if not inv:
-        return jsonify({"error": "Invoice not found"}), 404
-    if inv["status"] in ("paid", "voided"):
-        return jsonify({"error": f"Cannot settle invoice in status '{inv['status']}'"}), 409
-
+    """Settle invoice with row-level lock, overpayment guard, gateway fee & exact FX Gain/Loss."""
     data = request.get_json(silent=True) or {}
     channel = data.get("channel", "Wise")
     if channel not in CHANNEL_ACCOUNT_CODE:
         return jsonify({"error": "Invalid payment channel"}), 400
 
     pay_date = date.fromisoformat(data.get("payment_date") or date.today().isoformat())
-    amount_fx = d2(data.get("amount_received_fx") or inv["total_amount"])
-    actual_bdt = d2(data.get("actual_bdt_received"))
     fee_bdt = d2(data.get("gateway_fee_bdt", 0))
-    if amount_fx <= Decimal("0.00") or actual_bdt <= Decimal("0.00"):
-        return jsonify({"error": "amount_received_fx and actual_bdt_received must be positive"}), 400
-
-    # AR relief valued at the invoice-date BDT exchange rate
-    ar_relief_bdt = d2(amount_fx * d4(inv["fx_rate_to_bdt"]))
-    # Cap AR relief on final settlement if rounding differs slightly
-    prev_paid = query_one(
-        "SELECT COALESCE(SUM(amount_received_fx), 0) AS fx FROM payments WHERE invoice_id = %s AND status = 'posted'",
-        (invoice_id,),
-    )
-    total_paid_fx = d2(prev_paid["fx"]) + amount_fx
-    if total_paid_fx >= d2(inv["total_amount"]):
-        prev_ar_relieved = d2(d2(prev_paid["fx"]) * d4(inv["fx_rate_to_bdt"]))
-        ar_relief_bdt = d2(d2(inv["total_bdt_invoice_date"]) - prev_ar_relieved)
-
-    gross_settlement_bdt = d2(actual_bdt + fee_bdt)
-    fx_diff = d2(gross_settlement_bdt - ar_relief_bdt)  # >0 => FX Gain, <0 => FX Loss
+    actual_bdt = d2(data.get("actual_bdt_received"))
+    if actual_bdt <= Decimal("0.00") or fee_bdt < Decimal("0.00"):
+        return jsonify({"error": "actual_bdt_received must be positive and gateway_fee_bdt non-negative"}), 400
 
     cash_acc = query_one("SELECT id FROM accounts WHERE code = %s", (CHANNEL_ACCOUNT_CODE[channel],))
     ar_acc = query_one("SELECT id FROM accounts WHERE code = '1100'")
@@ -366,20 +344,63 @@ def api_settle_invoice(invoice_id: int):
     fx_gain_acc = query_one("SELECT id FROM accounts WHERE code = '4200'")
     fx_loss_acc = query_one("SELECT id FROM accounts WHERE code = '5300'")
 
-    j_lines = [
-        {"account_id": cash_acc["id"], "debit_bdt": actual_bdt, "credit_bdt": 0, "currency": "BDT", "amount_fx": actual_bdt, "fx_rate": 1, "memo": f"{channel} settlement {inv['invoice_number']}"},
-        {"account_id": ar_acc["id"], "debit_bdt": 0, "credit_bdt": ar_relief_bdt, "currency": inv["currency"], "amount_fx": amount_fx, "fx_rate": inv["fx_rate_to_bdt"], "memo": f"AR relief {inv['invoice_number']}"},
-    ]
-    if fee_bdt > Decimal("0.00"):
-        j_lines.append({"account_id": fee_acc["id"], "debit_bdt": fee_bdt, "credit_bdt": 0, "currency": "BDT", "amount_fx": fee_bdt, "fx_rate": 1, "memo": f"{channel} gateway fee"})
-    if fx_diff > Decimal("0.00"):
-        j_lines.append({"account_id": fx_gain_acc["id"], "debit_bdt": 0, "credit_bdt": fx_diff, "currency": "BDT", "amount_fx": fx_diff, "fx_rate": 1, "memo": f"FX Gain on {inv['invoice_number']}"})
-    elif fx_diff < Decimal("0.00"):
-        j_lines.append({"account_id": fx_loss_acc["id"], "debit_bdt": abs(fx_diff), "credit_bdt": 0, "currency": "BDT", "amount_fx": abs(fx_diff), "fx_rate": 1, "memo": f"FX Loss on {inv['invoice_number']}"})
-
-    new_inv_status = "paid" if total_paid_fx >= d2(inv["total_amount"]) else "partial"
-
     with db_cursor(commit=True) as cur:
+        cur.execute("SELECT * FROM invoices WHERE id = %s FOR UPDATE", (invoice_id,))
+        inv = cur.fetchone()
+        if not inv:
+            return jsonify({"error": "Invoice not found"}), 404
+        if inv["status"] in ("paid", "voided"):
+            return jsonify({"error": f"Cannot settle invoice in status '{inv['status']}'"}), 409
+
+        cur.execute(
+            "SELECT COALESCE(SUM(amount_received_fx), 0) AS fx FROM payments WHERE invoice_id = %s AND status = 'posted'",
+            (invoice_id,),
+        )
+        prev_paid_fx = d2(cur.fetchone()["fx"])
+        remaining_fx = d2(d2(inv["total_amount"]) - prev_paid_fx)
+        amount_fx = d2(data.get("amount_received_fx") or remaining_fx)
+        if amount_fx <= Decimal("0.00"):
+            return jsonify({"error": "amount_received_fx must be positive"}), 400
+
+        total_paid_fx = d2(prev_paid_fx + amount_fx)
+        if total_paid_fx > d2(inv["total_amount"]):
+            return jsonify({
+                "error": f"Overpayment rejected: remaining invoice balance is {remaining_fx} {inv['currency']}",
+                "remaining_fx": str(remaining_fx),
+            }), 400
+
+        # Exact AR relief: on final settlement, relieve exact remaining posted AR from journal_lines
+        if total_paid_fx == d2(inv["total_amount"]):
+            cur.execute(
+                """
+                SELECT COALESCE(SUM(jl.credit_bdt), 0) AS ar_relieved
+                FROM payments p
+                JOIN journal_lines jl ON jl.journal_entry_id = p.journal_entry_id
+                WHERE p.invoice_id = %s AND p.status = 'posted' AND jl.account_id = %s
+                """,
+                (invoice_id, ar_acc["id"]),
+            )
+            prev_ar_relieved = d2(cur.fetchone()["ar_relieved"])
+            ar_relief_bdt = d2(d2(inv["total_bdt_invoice_date"]) - prev_ar_relieved)
+        else:
+            ar_relief_bdt = d2(amount_fx * d4(inv["fx_rate_to_bdt"]))
+
+        gross_settlement_bdt = d2(actual_bdt + fee_bdt)
+        fx_diff = d2(gross_settlement_bdt - ar_relief_bdt)  # >0 => FX Gain, <0 => FX Loss
+
+        j_lines = [
+            {"account_id": cash_acc["id"], "debit_bdt": actual_bdt, "credit_bdt": 0, "currency": "BDT", "amount_fx": actual_bdt, "fx_rate": 1, "memo": f"{channel} settlement {inv['invoice_number']}"},
+            {"account_id": ar_acc["id"], "debit_bdt": 0, "credit_bdt": ar_relief_bdt, "currency": inv["currency"], "amount_fx": amount_fx, "fx_rate": inv["fx_rate_to_bdt"], "memo": f"AR relief {inv['invoice_number']}"},
+        ]
+        if fee_bdt > Decimal("0.00"):
+            j_lines.append({"account_id": fee_acc["id"], "debit_bdt": fee_bdt, "credit_bdt": 0, "currency": "BDT", "amount_fx": fee_bdt, "fx_rate": 1, "memo": f"{channel} gateway fee"})
+        if fx_diff > Decimal("0.00"):
+            j_lines.append({"account_id": fx_gain_acc["id"], "debit_bdt": 0, "credit_bdt": fx_diff, "currency": "BDT", "amount_fx": fx_diff, "fx_rate": 1, "memo": f"FX Gain on {inv['invoice_number']}"})
+        elif fx_diff < Decimal("0.00"):
+            j_lines.append({"account_id": fx_loss_acc["id"], "debit_bdt": abs(fx_diff), "credit_bdt": 0, "currency": "BDT", "amount_fx": abs(fx_diff), "fx_rate": 1, "memo": f"FX Loss on {inv['invoice_number']}"})
+
+        new_inv_status = "paid" if total_paid_fx >= d2(inv["total_amount"]) else "partial"
+
         je_id = post_balanced_journal(
             cur,
             pay_date,

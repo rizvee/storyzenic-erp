@@ -62,8 +62,8 @@
           <td>{{ l.next_action or '—' }} {% if l.next_action_due %}<div style="font-size:11px;color:var(--text-muted);">{{ l.next_action_due }}</div>{% endif %}</td>
           <td>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="br-btn" onclick="openProposalForLead({{ l.id }}, '{{ l.brand_name or l.lead_name }}', '{{ l.currency }}', {{ l.estimated_budget }})">+ Proposal</button>
-              <button class="br-btn" onclick="window.szOpenChatter('lead', {{ l.id }}, '{{ (l.brand_name or l.lead_name) | e }}')">Chatter</button>
+              <button class="br-btn" data-action="open-proposal" data-id="{{ l.id }}" data-name="{{ l.brand_name or l.lead_name }}" data-currency="{{ l.currency }}" data-budget="{{ l.estimated_budget }}">+ Proposal</button>
+              <button class="br-btn" data-sz-chatter="1" data-entity="lead" data-id="{{ l.id }}" data-label="{{ l.brand_name or l.lead_name }}">Chatter</button>
             </div>
           </td>
         </tr>
@@ -319,5 +319,10 @@ function bulkAssignLeads() {
     .then(function (r) { return r.json(); })
     .then(function (d) { if (d.ok) { window.szToast('Assigned ' + d.updated + ' leads'); location.reload(); } else window.szToast(d.error || 'Failed', 'error'); });
 }
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="open-proposal"]');
+  if (b) openProposalForLead(Number(b.dataset.id), b.dataset.name, b.dataset.currency, Number(b.dataset.budget));
+});
 </script>
 {% endblock %}

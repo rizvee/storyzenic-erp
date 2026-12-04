@@ -326,8 +326,15 @@ def execute_stage_transition(
             new_paused_at = None
 
     with db_cursor(commit=True) as cur:
-        # Increment revision counter on client_review -> revisions
-        if from_stage == "client_review" and to_stage == "revisions":
+        cur.execute("SELECT id, stage, revision_count, extra_revision_overage_flagged, extra_revision_approved FROM deliverables WHERE id = %s FOR UPDATE", (deliv_id,))
+        locked_d = cur.fetchone()
+        if not locked_d:
+            return {"error": "Deliverable not found"}, 404
+        from_stage = locked_d["stage"]
+        if lock_overage and from_stage == "revisions" and locked_d["extra_revision_overage_flagged"] and not locked_d["extra_revision_approved"]:
+            return {"error": "Revision overage flag active: PM must approve extra revision charge before moving forward."}, 409
+        # Increment revision counter on transition into revisions (client_review or internal_qc -> revisions)
+        if from_stage in ("client_review", "internal_qc") and to_stage == "revisions":
             new_rev_count = (deliv["revision_count"] or 0) + 1
             if new_rev_count > (deliv["included_revisions_snapshot"] or 0):
                 overage_triggered = True

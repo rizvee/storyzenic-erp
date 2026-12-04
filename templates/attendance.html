@@ -72,7 +72,7 @@
       <select class="br-select" id="map-emp-{{ u.device_user_id }}" style="max-width:240px;">
         {% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}
       </select>
-      <button class="br-btn br-btn-primary" onclick="mapUser('{{ u.device_user_id }}')">Map &amp; Recompute</button>
+      <button class="br-btn br-btn-primary" data-action="map-user" data-device-user-id="{{ u.device_user_id }}">Map &amp; Recompute</button>
     </div>
     {% endfor %}
   </div>
@@ -200,6 +200,11 @@ document.getElementById('corr-form').addEventListener('submit', function (e) {
     .then(function (res) {
       if (res.ok) { window.szToast('Submitted for approval #' + res.approval_id, 'warn'); e.target.reset(); }
     });
+});
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="map-user"]');
+  if (b) mapUser(b.dataset.deviceUserId);
 });
 </script>
 {% endblock %}

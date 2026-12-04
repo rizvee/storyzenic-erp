@@ -252,14 +252,30 @@ def api_command_search():
         for r in query_all("SELECT id, company_name FROM clients WHERE company_name ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
             results.append({"label": f"Client: {r['company_name']}", "meta": "Client", "href": "/clients"})
     if has_permission(user, "production", "view"):
-        for r in query_all("SELECT id, title, stage FROM deliverables WHERE title ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
-            results.append({"label": f"Deliverable: {r['title']}", "meta": r["stage"], "href": "/production"})
+        if user["designation_code"] == "editor":
+            emp = query_one("SELECT id FROM employees WHERE user_id = %s", (user["id"],))
+            if emp:
+                for r in query_all("SELECT id, title, stage FROM deliverables WHERE assigned_editor_id = %s AND title ILIKE %s ORDER BY id DESC LIMIT 5", (emp["id"], like)):
+                    results.append({"label": f"Deliverable: {r['title']}", "meta": r["stage"], "href": "/production"})
+        else:
+            for r in query_all("SELECT id, title, stage FROM deliverables WHERE title ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
+                results.append({"label": f"Deliverable: {r['title']}", "meta": r["stage"], "href": "/production"})
     if has_permission(user, "accounting", "view"):
         for r in query_all("SELECT id, invoice_number, status FROM invoices WHERE invoice_number ILIKE %s ORDER BY id DESC LIMIT 5", (like,)):
             results.append({"label": f"Invoice: {r['invoice_number']}", "meta": r["status"], "href": "/accounting"})
     if has_permission(user, "wiki", "view"):
         for r in query_all("SELECT slug, title FROM wiki_pages WHERE title ILIKE %s ORDER BY id DESC LIMIT 4", (like,)):
             results.append({"label": f"Wiki: {r['title']}", "meta": "SOP", "href": f"/wiki?page={r['slug']}"})
+    # Search across custom_field_values (filtered by module RBAC)
+    cf_mod_map = {"lead": ("crm", "/crm"), "client": ("clients", "/clients"), "contract": ("clients", "/clients"), "project": ("production", "/production"), "deliverable": ("production", "/production"), "asset": ("assets", "/assets"), "ticket": ("helpdesk", "/helpdesk")}
+    allowed_types = [et for et, (m, _) in cf_mod_map.items() if has_permission(user, m, "view")]
+    if allowed_types:
+        for cf in query_all(
+            "SELECT entity_type, entity_id, field_key, value_text FROM custom_field_values WHERE entity_type = ANY(%s) AND value_text ILIKE %s ORDER BY updated_at DESC LIMIT 5",
+            (allowed_types, like),
+        ):
+            _, href = cf_mod_map[cf["entity_type"]]
+            results.append({"label": f"{cf['entity_type'].title()} #{cf['entity_id']} ({cf['field_key']}): {cf['value_text'][:40]}", "meta": "Custom Field", "href": href})
     return jsonify({"results": results[:15]})
 
 

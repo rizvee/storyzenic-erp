@@ -207,10 +207,69 @@ def get_custom_values(entity_type: str, entity_id: int) -> dict[str, str]:
     return {r["field_key"]: r["value_text"] for r in rows}
 
 
+VALID_CUSTOM_FIELD_ENTITIES = ("lead", "client", "contract", "project", "deliverable", "asset", "ticket")
+
+
+def validate_custom_values(entity_type: str, values: dict[str, Any], existing: dict[str, str] | None = None) -> dict[str, str]:
+    """Validate incoming custom field values against active definitions (type, options, required)."""
+    from datetime import date as _date
+    from decimal import Decimal, InvalidOperation
+
+    if entity_type not in VALID_CUSTOM_FIELD_ENTITIES:
+        raise ValueError(f"Unsupported custom field entity_type: {entity_type}")
+
+    defs = {f["field_key"]: f for f in get_custom_fields(entity_type)}
+    cleaned: dict[str, str] = {}
+    incoming = values or {}
+    prior = existing or {}
+
+    for key, fdef in defs.items():
+        if key in incoming:
+            raw = incoming.get(key)
+            val = "" if raw is None else str(raw).strip()
+            if fdef.get("is_required") and not val:
+                raise ValueError(f"Custom field '{fdef['label']}' is required.")
+        else:
+            if fdef.get("is_required") and not (prior.get(key) or "").strip():
+                raise ValueError(f"Custom field '{fdef['label']}' is required.")
+            continue
+        if not val:
+            cleaned[key] = ""
+            continue
+        ftype = (fdef.get("field_type") or "text").lower()
+        if ftype == "number":
+            try:
+                Decimal(val)
+            except InvalidOperation:
+                raise ValueError(f"Custom field '{fdef['label']}' must be a valid number.")
+        elif ftype == "date":
+            try:
+                _date.fromisoformat(val)
+            except ValueError:
+                raise ValueError(f"Custom field '{fdef['label']}' must be YYYY-MM-DD.")
+        elif ftype == "url":
+            if not (val.startswith("https://") or val.startswith("http://")):
+                raise ValueError(f"Custom field '{fdef['label']}' must start with http:// or https://.")
+        elif ftype == "select":
+            opts = fdef.get("options_json") or []
+            if opts and val not in opts:
+                raise ValueError(f"Custom field '{fdef['label']}' must be one of: {', '.join(opts)}.")
+        elif ftype == "checkbox":
+            if val.lower() not in ("true", "false", "1", "0", "yes", "no"):
+                raise ValueError(f"Custom field '{fdef['label']}' must be a boolean.")
+            val = "true" if val.lower() in ("true", "1", "yes") else "false"
+        cleaned[key] = val
+
+    # Preserve any explicitly passed keys only if defined (ignore unknown junk)
+    return cleaned
+
+
 def save_custom_values(entity_type: str, entity_id: int, values: dict[str, Any]) -> dict[str, str]:
+    existing = get_custom_values(entity_type, entity_id)
+    cleaned = validate_custom_values(entity_type, values, existing=existing)
     now = utc_now()
     with db_cursor(commit=True) as cur:
-        for k, v in (values or {}).items():
+        for k, v in cleaned.items():
             cur.execute(
                 """
                 INSERT INTO custom_field_values (entity_type, entity_id, field_key, value_text, updated_at)
@@ -219,6 +278,6 @@ def save_custom_values(entity_type: str, entity_id: int, values: dict[str, Any])
                     value_text = EXCLUDED.value_text,
                     updated_at = EXCLUDED.updated_at
                 """,
-                (entity_type, entity_id, str(k), "" if v is None else str(v), now),
+                (entity_type, entity_id, str(k), v, now),
             )
     return get_custom_values(entity_type, entity_id)

@@ -59,7 +59,7 @@
       </div>
       {% endif %}
 
-      <form onsubmit="return saveConn(event, '{{ c.provider }}')" class="sz-form-grid" style="gap:8px;">
+      <form data-action="save-conn" data-provider="{{ c.provider }}" class="sz-form-grid" style="gap:8px;">
         {% for cf in c.config_fields %}
         <div class="sz-field">
           <label>{{ cf | replace('_', ' ') | title }}</label>
@@ -78,7 +78,7 @@
         </div>
         <div style="grid-column:1/-1;display:flex;gap:8px;">
           <button class="br-btn br-btn-primary" type="submit">Save Encrypted</button>
-          <button class="br-btn" type="button" onclick="testConn('{{ c.provider }}')">Dry-Run Test</button>
+          <button class="br-btn" type="button" data-action="test-conn" data-provider="{{ c.provider }}">Dry-Run Test</button>
         </div>
       </form>
     </div>
@@ -359,5 +359,14 @@ function dryRunBridge(bridge) {
     .then(function (r) { return r.json(); })
     .then(function (d) { window.szToast(d.ok ? ('Verified ' + bridge.toUpperCase() + ' bridge') : 'Failed', !d.ok); });
 }
+
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest('[data-action="test-conn"]');
+  if (b) testConn(b.dataset.provider);
+});
+document.addEventListener('submit', function (ev) {
+  var f = ev.target.closest('form[data-action="save-conn"]');
+  if (f) saveConn(ev, f.dataset.provider);
+});
 </script>
 {% endblock %}

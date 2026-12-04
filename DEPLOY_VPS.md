@@ -38,3 +38,25 @@ The script restores into `storyzenic_restore_test`, checks row counts across `us
 2. Restore `.env` from password manager → `git clone` repo → `docker compose up -d postgres`.
 3. Restore latest offsite `.sql.gz` into `storyzenic_erp` → `docker compose --profile prod up -d`.
 4. Verify `/healthz` and Trial Balance (`difference == 0.00`).
+
+
+## Key Escrow & Encrypted Google Drive Backups (Production DR)
+
+1. **Generate an `age` keypair** (recommended over symmetric GPG):
+   ```bash
+   sudo apt-get install -y age rclone
+   age-keygen -o /root/storyzenic-backup.key
+   chmod 600 /root/storyzenic-backup.key
+   ```
+   Copy the `age1...` public recipient into `.env` as `BACKUP_AGE_RECIPIENT=age1...`.
+2. **Escrow the private key (`AGE-SECRET-KEY-1...`) offline** in at least two secure locations (e.g., owner's Bitwarden/1Password vault + encrypted USB/printed sheet in office safe). **Never** store the private decryption key on the same Google Drive bucket as the backups.
+3. **Configure Google Drive via `rclone`:**
+   ```bash
+   rclone config  # create remote named `gdrive`
+   ```
+   Set `RCLONE_REMOTE=gdrive:storyzenic-erp-backups` in `.env`.
+4. **Daily cron + Monthly restore drill:**
+   ```cron
+   15 2 * * * COMPOSE_DIR=/opt/storyzenic-erp COMPOSE_FILE=docker-compose.prod.yml /opt/storyzenic-erp/scripts/backup.sh >> /var/log/storyzenic-backup.log 2>&1
+   0 4 1 * * COMPOSE_DIR=/opt/storyzenic-erp COMPOSE_FILE=docker-compose.prod.yml BACKUP_AGE_IDENTITY=/root/storyzenic-backup.key /opt/storyzenic-erp/scripts/restore_test.sh /opt/storyzenic-backups/daily/latest.sql.gz.age >> /var/log/storyzenic-restore.log 2>&1
+   ```
